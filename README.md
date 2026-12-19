@@ -8,6 +8,7 @@ returns a revisioned authoritative placeholder state.
 ## What is included
 
 - Gateway-compatible manifest and route prefixes;
+- an explicit standalone mode for development without Gateway Lobby;
 - Ed25519 launch-token validation with bounded replay prevention;
 - secure production cookies and an explicit loopback development mode;
 - player/display/host identity retained only in server-side sessions;
@@ -49,6 +50,27 @@ go vet ./...
 docker build -t gateway-game-starter .
 ```
 
+### Standalone development
+
+No Gateway or signing key is required for the default Compose workflow:
+
+```powershell
+docker compose up -d --build --wait
+start http://localhost:8088/
+```
+
+Standalone mode redirects `/` to the game path. The first standalone player
+becomes the local lobby host. Additional browsers
+or private windows join the same local lobby as non-host players. Add
+`?role=display` to the application URL to create a display session.
+
+Standalone mode is an explicit authentication bypass. Its endpoint is not
+registered unless `GAME_STANDALONE=true`. A direct non-container run also binds
+to `127.0.0.1:8087` by default in this mode. Never enable standalone mode in an
+Unraid, shared, or publicly routed deployment.
+
+### Real Gateway development
+
 Generate a development signing key pair:
 
 ```powershell
@@ -56,15 +78,15 @@ go run ./cmd/game-keygen
 ```
 
 Give the private value only to a local Gateway instance. Copy `.env.example`
-to `.env`, place the public value there, and run:
+to `.env`, set `GAME_STANDALONE=false`, place the public value there, and run:
 
 ```powershell
 docker compose up -d --build --wait
 curl.exe --fail http://localhost:8088/health/ready
 ```
 
-The application page requires a real launch token and is intentionally served
-at `/apps/example-game/`, not `/`.
+In Gateway mode the application page requires a real launch token. In both
+modes it is intentionally served at `/apps/example-game/`, not `/`.
 
 ## Container publication
 
@@ -77,4 +99,5 @@ use the immutable `sha-<full-commit>` tag rather than `latest`.
 
 `GATEWAY_GAME_TOKEN_PRIVATE_KEY` belongs only to Gateway Lobby. A game receives
 only `GATEWAY_GAME_TOKEN_PUBLIC_KEY`. Never commit either key, a real `.env`,
-registry credentials, or player data.
+registry credentials, or player data. `GAME_STANDALONE` must remain `false` or
+unset in every shared or production environment.

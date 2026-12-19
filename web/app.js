@@ -4,7 +4,11 @@ const identity = document.querySelector('#identity');
 
 async function request(path, options = {}) {
   const response = await fetch(`${apiBase}/${path}`, options);
-  if (!response.ok) throw new Error((await response.text()) || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error((await response.text()) || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 
@@ -25,7 +29,13 @@ async function start() {
       history.replaceState({}, '', location.pathname);
       return;
     }
-    render(await request('state'));
+    try {
+      render(await request('state'));
+    } catch (error) {
+      if (error.status !== 401) throw error;
+      const role = new URLSearchParams(location.search).get('role') || 'player';
+      render(await request(`standalone-session?role=${encodeURIComponent(role)}`, { method: 'POST' }));
+    }
   } catch (error) {
     status.textContent = `Launch this game from Gateway: ${error.message}`;
   }

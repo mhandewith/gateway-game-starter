@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ type identity struct {
 	role        string
 	host        bool
 	assets      map[string]string
+	standalone  bool
 	expires     time.Time
 }
 
@@ -42,6 +44,7 @@ type lobbyEntry struct {
 }
 
 type serviceConfig struct {
+	standalone   bool
 	secureCookie bool
 	maxLobbies   int
 	maxSessions  int
@@ -53,6 +56,9 @@ type service struct {
 	mu           sync.Mutex
 	verifier     *gateway.GameTokenVerifier
 	now          func() time.Time
+	standalone   bool
+	localNext    int
+	localHost    bool
 	secureCookie bool
 	maxLobbies   int
 	maxSessions  int
@@ -76,16 +82,22 @@ func newService(publicKey ed25519.PublicKey, config serviceConfig) (*service, er
 	if config.maxLobbies < 1 || config.maxSessions < 1 || config.sessionTTL <= 0 || config.lobbyIdleTTL <= 0 {
 		return nil, errors.New("positive lobby, session, and lifetime limits required")
 	}
-	verifier, err := gateway.NewGameTokenVerifier(publicKey, gameSlug, 5*time.Minute)
-	if err != nil {
-		return nil, err
+	var verifier *gateway.GameTokenVerifier
+	if len(publicKey) == ed25519.PublicKeySize {
+		var err error
+		verifier, err = gateway.NewGameTokenVerifier(publicKey, gameSlug, 5*time.Minute)
+		if err != nil {
+			return nil, err
+		}
+	} else if !config.standalone {
+		return nil, errors.New("Gateway public key required outside standalone mode")
 	}
 	root, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		return nil, err
 	}
 	return &service{
-		verifier: verifier, now: time.Now, secureCookie: config.secureCookie,
+		verifier: verifier, now: time.Now, standalone: config.standalone, secureCookie: config.secureCookie,
 		maxLobbies: config.maxLobbies, maxSessions: config.maxSessions,
 		sessionTTL: config.sessionTTL, lobbyIdleTTL: config.lobbyIdleTTL,
 		lobbies: map[string]*lobbyEntry{}, sessions: map[string]identity{},
@@ -101,6 +113,16 @@ func (s *service) handler() http.Handler {
 		_, _ = w.Write([]byte("ready\n"))
 	})
 	mux.HandleFunc("POST "+gameAPIBase+"/session", s.handshake)
+	if s.standalone {
+		mux.HandleFunc("POST "+gameAPIBase+"/standalone-session", s.standaloneSession)
+		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/" {
+				http.NotFound(w, r)
+				return
+			}
+			http.Redirect(w, r, gameBase+"/", http.StatusTemporaryRedirect)
+		})
+	}
 	mux.HandleFunc("GET "+gameAPIBase+"/state", s.state)
 	mux.Handle("GET "+gameBase+"/", http.StripPrefix(gameBase+"/", s.web))
 	return mux
@@ -113,11 +135,59 @@ func (s *service) handshake(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	if s.verifier == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	claims, err := s.verifier.VerifyAndConsume(fields[1], s.now())
 	if err != nil || claims.LobbyID == "" || (claims.Role != "player" && claims.Role != "display") {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	s.establishSession(w, identity{
+		subject: claims.Subject, displayName: claims.DisplayName, lobbyID: claims.LobbyID,
+		role: claims.Role, host: claims.Host, assets: assetURLs(claims.LobbyID, claims.Assets),
+	})
+}
+
+func (s *service) standaloneSession(w http.ResponseWriter, r *http.Request) {
+	role := r.URL.Query().Get("role")
+	if role == "" {
+		role = "player"
+	}
+	if role != "player" && role != "display" {
+		http.Error(w, "invalid standalone role", http.StatusBadRequest)
+		return
+	}
+	subjectToken, err := randomSessionToken()
+	if err != nil {
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	s.mu.Lock()
+	s.cleanupLocked(s.now())
+	if s.lobbies["standalone"] == nil {
+		s.localNext = 0
+		s.localHost = false
+	}
+	s.localNext++
+	number := s.localNext
+	host := role == "player" && !s.localHost
+	if host {
+		s.localHost = true
+	}
+	s.mu.Unlock()
+	label := "Local Player"
+	if role == "display" {
+		label = "Local Display"
+	}
+	s.establishSession(w, identity{
+		subject: "standalone:" + subjectToken, displayName: label + " " + strconv.Itoa(number),
+		lobbyID: "standalone", role: role, host: host, standalone: true,
+	})
+}
+
+func (s *service) establishSession(w http.ResponseWriter, principal identity) {
 	sessionToken, err := randomSessionToken()
 	if err != nil {
 		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
@@ -131,7 +201,7 @@ func (s *service) handshake(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	lobby := s.lobbies[claims.LobbyID]
+	lobby := s.lobbies[principal.lobbyID]
 	if lobby == nil {
 		if len(s.lobbies) >= s.maxLobbies {
 			s.mu.Unlock()
@@ -139,14 +209,11 @@ func (s *service) handshake(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lobby = &lobbyEntry{revision: 1, lastActivity: now}
-		s.lobbies[claims.LobbyID] = lobby
+		s.lobbies[principal.lobbyID] = lobby
 	}
 	lobby.lastActivity = now
 	expires := now.Add(s.sessionTTL)
-	principal := identity{
-		subject: claims.Subject, displayName: claims.DisplayName, lobbyID: claims.LobbyID,
-		role: claims.Role, host: claims.Host, assets: assetURLs(claims.LobbyID, claims.Assets), expires: expires,
-	}
+	principal.expires = expires
 	s.sessions[sessionToken] = principal
 	response := snapshotFor(principal, lobby.revision)
 	s.mu.Unlock()
@@ -213,9 +280,13 @@ func (s *service) cookieName() string {
 }
 
 func snapshotFor(principal identity, revision uint64) snapshot {
+	message := "Gateway launch accepted. Replace this state with your authoritative game model."
+	if principal.standalone {
+		message = "Standalone session ready. Replace this state with your authoritative game model."
+	}
 	return snapshot{
 		Revision: revision, DisplayName: principal.displayName, Role: principal.role,
-		Host: principal.host, Message: "Gateway launch accepted. Replace this state with your authoritative game model.",
+		Host: principal.host, Message: message,
 		Assets: principal.assets,
 	}
 }

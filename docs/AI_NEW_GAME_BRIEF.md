@@ -42,6 +42,7 @@ is ambiguous. Report any conflict before implementing around it.
 - Replace all starter identity, module, route, port, cookie, and manifest values.
 - Preserve full launch-token verification and bounded replay prevention.
 - Preserve one-time launch exchange into a secure HTTP-only game cookie.
+- Preserve standalone mode as an explicit, disabled-by-default development bypass.
 - Replace placeholder state with authoritative, revisioned game state.
 - Enforce player, display, and immutable-host authorization server-side.
 - Reattach the same signed subject to the same seat on reconnect.

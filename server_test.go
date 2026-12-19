@@ -120,6 +120,62 @@ func TestRoutesUseGatewayPrefixes(t *testing.T) {
 	}
 }
 
+func TestStandaloneModeNeedsNoGatewayAndAssignsOneHost(t *testing.T) {
+	service, err := newService(nil, serviceConfig{
+		standalone: true, secureCookie: false, maxLobbies: 10, maxSessions: 20,
+		sessionTTL: time.Hour, lobbyIdleTTL: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := service.handler()
+	rootRequest := httptest.NewRequest(http.MethodGet, "/", nil)
+	rootResponse := httptest.NewRecorder()
+	handler.ServeHTTP(rootResponse, rootRequest)
+	if rootResponse.Code != http.StatusTemporaryRedirect || rootResponse.Header().Get("Location") != gameBase+"/" {
+		t.Fatalf("root status=%d location=%q", rootResponse.Code, rootResponse.Header().Get("Location"))
+	}
+
+	displayRequest := httptest.NewRequest(http.MethodPost, gameAPIBase+"/standalone-session?role=display", nil)
+	displayResponse := httptest.NewRecorder()
+	handler.ServeHTTP(displayResponse, displayRequest)
+	var display snapshot
+	if err := json.Unmarshal(displayResponse.Body.Bytes(), &display); err != nil || displayResponse.Code != http.StatusCreated || display.Role != "display" || display.Host {
+		t.Fatalf("display status=%d state=%#v err=%v", displayResponse.Code, display, err)
+	}
+
+	firstRequest := httptest.NewRequest(http.MethodPost, gameAPIBase+"/standalone-session", nil)
+	firstResponse := httptest.NewRecorder()
+	handler.ServeHTTP(firstResponse, firstRequest)
+	var first snapshot
+	if err := json.Unmarshal(firstResponse.Body.Bytes(), &first); err != nil || firstResponse.Code != http.StatusCreated || !first.Host || first.Role != "player" {
+		t.Fatalf("first status=%d state=%#v err=%v", firstResponse.Code, first, err)
+	}
+
+	secondRequest := httptest.NewRequest(http.MethodPost, gameAPIBase+"/standalone-session", nil)
+	secondResponse := httptest.NewRecorder()
+	handler.ServeHTTP(secondResponse, secondRequest)
+	var second snapshot
+	if err := json.Unmarshal(secondResponse.Body.Bytes(), &second); err != nil || secondResponse.Code != http.StatusCreated || second.Host {
+		t.Fatalf("second status=%d state=%#v err=%v", secondResponse.Code, second, err)
+	}
+}
+
+func TestStandaloneEndpointIsAbsentInGatewayMode(t *testing.T) {
+	service, _, _ := testService(t, false)
+	request := httptest.NewRequest(http.MethodPost, gameAPIBase+"/standalone-session", nil)
+	response := httptest.NewRecorder()
+	service.handler().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("standalone endpoint status=%d", response.Code)
+	}
+	if _, err := newService(nil, serviceConfig{
+		maxLobbies: 1, maxSessions: 1, sessionTTL: time.Hour, lobbyIdleTTL: time.Hour,
+	}); err == nil {
+		t.Fatal("Gateway mode accepted a missing public key")
+	}
+}
+
 func TestInvalidLaunchAndExpiredSessionAreRejected(t *testing.T) {
 	service, issuer, now := testService(t, false)
 	handler := service.handler()

@@ -10,6 +10,11 @@ Gateway-integrated games. It proves secure launch and session establishment
 without imposing game rules. Gateway Lobby's Tic-Tac-Toe remains the
 feature-complete multiplayer reference.
 
+For local development without Gateway, the starter also has an explicit
+standalone mode. That mode creates local server-side identities through a
+separate endpoint which is not registered unless `GAME_STANDALONE=true`.
+Standalone mode is never valid for shared or production deployment.
+
 ## Gateway responsibilities
 
 Gateway owns identity, lobby membership, and launch authorization. A game must

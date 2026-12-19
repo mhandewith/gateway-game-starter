@@ -14,12 +14,29 @@ import (
 )
 
 func main() {
+	standalone, err := strconv.ParseBool(defaultValue(os.Getenv("GAME_STANDALONE"), "false"))
+	if err != nil {
+		log.Fatal("GAME_STANDALONE must be a boolean")
+	}
 	encoded := os.Getenv("GATEWAY_GAME_TOKEN_PUBLIC_KEY")
-	publicKey, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(publicKey) != ed25519.PublicKeySize {
+	var publicKey ed25519.PublicKey
+	if encoded != "" {
+		decoded, decodeErr := base64.StdEncoding.DecodeString(encoded)
+		if decodeErr != nil || len(decoded) != ed25519.PublicKeySize {
+			log.Fatal("GATEWAY_GAME_TOKEN_PUBLIC_KEY must contain a base64 Ed25519 public key")
+		}
+		publicKey = ed25519.PublicKey(decoded)
+	}
+	if !standalone && len(publicKey) != ed25519.PublicKeySize {
 		log.Fatal("GATEWAY_GAME_TOKEN_PUBLIC_KEY must contain a base64 Ed25519 public key")
 	}
-	secureCookie, err := strconv.ParseBool(defaultValue(os.Getenv("GAME_COOKIE_SECURE"), "true"))
+	cookieDefault := "true"
+	addressDefault := ":8087"
+	if standalone {
+		cookieDefault = "false"
+		addressDefault = "127.0.0.1:8087"
+	}
+	secureCookie, err := strconv.ParseBool(defaultValue(os.Getenv("GAME_COOKIE_SECURE"), cookieDefault))
 	if err != nil {
 		log.Fatal("GAME_COOKIE_SECURE must be a boolean")
 	}
@@ -41,6 +58,7 @@ func main() {
 	}
 
 	game, err := newService(publicKey, serviceConfig{
+		standalone:   standalone,
 		secureCookie: secureCookie,
 		maxLobbies:   maxLobbies,
 		maxSessions:  maxSessions,
@@ -51,7 +69,7 @@ func main() {
 		log.Fatal("configure game service")
 	}
 	server := &http.Server{
-		Addr:              defaultValue(os.Getenv("HTTP_ADDR"), ":8087"),
+		Addr:              defaultValue(os.Getenv("HTTP_ADDR"), addressDefault),
 		Handler:           game.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -63,7 +81,7 @@ func main() {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	log.Printf("Gateway game starter listening on %s", server.Addr)
+	log.Printf("Gateway game starter listening on %s (standalone=%t)", server.Addr, standalone)
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal("serve game")
 	}

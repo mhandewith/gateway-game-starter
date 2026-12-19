@@ -141,6 +141,19 @@ The game container should also:
 - expose only its application port;
 - log configuration failures without printing secrets.
 
+### Standalone local development
+
+The starter can run without Gateway when `GAME_STANDALONE=true`. In this mode
+the browser obtains a generated local identity from a separate server endpoint
+and then uses the same HTTP-only cookie and authoritative state path as a real
+launch. This is useful while implementing game rules and browser behavior.
+
+Standalone mode is an authentication bypass, not an alternate deployment
+architecture. The endpoint must remain unregistered by default, direct local
+runs should bind to loopback, and the flag must never be enabled on Unraid or
+any shared or publicly routed instance. Production still requires the Gateway
+public key and signed launch exchange described below.
+
 ## 5. Understand the signed launch token
 
 Gateway launches only existing lobby members. The browser sends its selected
