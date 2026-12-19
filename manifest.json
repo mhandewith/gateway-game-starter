@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0",
+  "id": "com.handewith.example-game",
+  "slug": "example-game",
+  "displayName": "Example Game",
+  "version": "0.1.0",
+  "basePath": "/apps/example-game",
+  "apiBasePath": "/api/apps/example-game/v1",
+  "healthUrl": "http://example-game:8087/health/ready",
+  "capabilities": {
+    "lobby": true,
+    "displayRole": true
+  },
+  "minimumGatewayContract": "1.0",
+  "access": {
+    "default": "public",
+    "allowGuests": true
+  }
+}

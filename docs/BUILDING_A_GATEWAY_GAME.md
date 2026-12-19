@@ -1,0 +1,487 @@
+# Building a game for Gateway Lobby
+
+This is the authoritative implementation guide for adding a new game to
+Gateway Lobby. It is written to be usable by a developer or by an AI coding
+agent with access to this repository.
+
+Start here, then use this repository's [`server.go`](../server.go) as the
+executable integration skeleton. It deliberately stops after secure launch and
+authoritative placeholder state. Gateway Lobby's standalone Tic-Tac-Toe
+service remains the feature-complete game reference.
+
+## 1. Architecture and ownership
+
+Gateway and each game are separate services, containers, and security
+boundaries. They share one public browser origin through path-based reverse
+proxying.
+
+```text
+Browser
+  |
+  | https://games.handewith.family
+  v
+Caddy
+  |-- /apps/<slug>/*            -> game container
+  |-- /api/apps/<slug>/v1/*     -> game container
+  `-- everything else           -> Gateway container
+```
+
+Gateway owns:
+
+- guest and account sessions;
+- profiles and display names;
+- the application catalog and access policy;
+- lobby creation, QR invitations, membership, roles, ownership, and launch;
+- signing short-lived game launch tokens;
+- future party-mode roster, voting, and overall scoring.
+
+The game owns:
+
+- its rules and authoritative game state;
+- its browser assets and game-specific API;
+- its own secure browser session after launch-token exchange;
+- reconnect behavior, revisioning, capacity, and cleanup;
+- its own persistence, if it needs any. A game must not use Gateway's database
+  or Gateway's SQL credentials.
+
+Do not rebuild Gateway lobby or QR behavior inside a game. Do not let browser
+JSON choose a subject, lobby ID, role, host permission, or result.
+
+## 2. Choose the application identity
+
+Choose these values before writing code:
+
+| Value | Example | Rules |
+|---|---|---|
+| Slug | `tic-tac-toe` | Lowercase letters and digits, with single hyphens between components. Keep it at most 64 characters. It is permanent. |
+| Application ID | `com.handewith.tic-tac-toe` | Lowercase dot- or hyphen-separated identifier with at least two components. |
+| Display name | `Tic-Tac-Toe` | Human-facing, 1–128 bytes. |
+| Version | `0.1.0` | Semantic version, optionally with a prerelease suffix. |
+| Container port | `8087` | Internal listener; assign a distinct host port in Unraid. |
+| Image name | `ghcr.io/mhandewith/<repository-or-package>` | Publish immutable `sha-<full-commit>` tags. |
+
+The slug determines both public path prefixes:
+
+```text
+/apps/<slug>
+/api/apps/<slug>/v1
+```
+
+Do not place the game at another browser origin. The current launch and cookie
+design assumes the game and Gateway are reached through the same HTTPS host.
+
+## 3. Create the manifest
+
+Every new game needs a complete JSON manifest. Unknown or missing fields are
+rejected. This is the current schema:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "id": "com.handewith.example-game",
+  "slug": "example-game",
+  "displayName": "Example Game",
+  "version": "0.1.0",
+  "basePath": "/apps/example-game",
+  "apiBasePath": "/api/apps/example-game/v1",
+  "healthUrl": "http://example-game:8088/health/ready",
+  "capabilities": {
+    "lobby": true,
+    "displayRole": true
+  },
+  "minimumGatewayContract": "1.0",
+  "access": {
+    "default": "public",
+    "allowGuests": true
+  }
+}
+```
+
+Manifest rules enforced by [`gateway/manifest.go`](../gateway/manifest.go):
+
+- `schemaVersion` must be `1.0`.
+- `basePath` must be exactly `/apps/<slug>`.
+- `apiBasePath` must be exactly `/api/apps/<slug>/v1`.
+- `healthUrl` must be an absolute HTTP or HTTPS URL reachable from the
+  deployment network. It is not the public Caddy URL.
+- `minimumGatewayContract` must currently be `1.0`.
+- `access.default` is `public`, `registered`, or `closed`.
+- `allowGuests: true` is valid only with `default: "public"`.
+- Both capability booleans are required. Set `displayRole` to `false` if the
+  game has no non-playing shared display.
+
+The manifest declares intent, but actual access is closed by default after
+approval. An administrator must explicitly save the access policy. Public
+guest access is the `guest:*` grant; registered-user access can use
+`account:*`, exact usernames, groups, or privileges.
+
+The current catalog supports a new application's initial manifest import. It
+does not yet provide a general manifest-version update workflow for an already
+registered slug. Do not assume that changing a manifest file automatically
+updates the catalog.
+
+## 4. Implement the health endpoint
+
+Provide:
+
+```http
+GET /health/ready
+```
+
+Return `200 OK` only when the game can accept launches. The reference service
+returns a small `ready` text body. A game with a database or other required
+dependency should include that dependency in readiness.
+
+The game container should also:
+
+- listen on `HTTP_ADDR` or an equivalently documented environment variable;
+- use an HTTP server read-header timeout;
+- handle `SIGTERM` with bounded graceful shutdown;
+- run as a non-root user;
+- expose only its application port;
+- log configuration failures without printing secrets.
+
+## 5. Understand the signed launch token
+
+Gateway launches only existing lobby members. The browser sends its selected
+profile display name to Gateway. Gateway derives the application, lobby, role,
+and immutable host status from server-side lobby state, then signs a one-use
+token with Ed25519.
+
+The token has three unpadded base64url components:
+
+```text
+base64url(header).base64url(payload).base64url(signature)
+```
+
+The signature covers the two encoded components plus the period between them.
+The decoded header must be exactly:
+
+```json
+{"alg":"EdDSA","typ":"GLT"}
+```
+
+The payload fields are:
+
+| Claim | Meaning |
+|---|---|
+| `iss` | Always `gatewaylobby`. |
+| `sub` | Stable opaque Gateway identity. Registered users use their account principal; guests use the selected browser profile identity. Use this for player identity and local-data partitioning. |
+| `displayName` | Human-facing label selected at launch. Render as text, never HTML. Do not authorize with it. |
+| `host` | Optional on the wire. Present as `true` only for the immutable lobby owner; when absent, it means `false`. Use for host-only game actions such as rematch. |
+| `aud` | Application slug. It must equal this game's slug. |
+| `lobby` | Gateway lobby ID. This scopes the game instance. |
+| `role` | `player` or `display`. |
+| `assets` | Optional map of Gateway-selected asset kinds to UUIDs. When absent, no assets were selected. |
+| `iat` | Unix issue time in seconds. |
+| `exp` | Unix expiry time in seconds. |
+| `jti` | Unique UUID token identifier used for replay prevention. |
+
+Gateway omits optional claims when they have their zero value. In particular,
+a non-host launch does not contain a `host` member; it does not contain
+`"host": false`. A verifier must accept an absent `host` claim and interpret it
+as `false`. If `host` is present, it must be a JSON boolean. Do not require an
+exact payload field count. Validate the required claims, reject claims outside
+the current allowed set, and validate each optional claim when present.
+
+The production Gateway currently issues one-minute launch tokens. A verifier
+must reject tokens with a lifetime above five minutes.
+
+The Gateway-side launch exchange is:
+
+```http
+POST /api/gateway/v1/lobbies/<lobby-id>/launch
+Content-Type: application/json
+
+{"displayName":"Riley"}
+```
+
+Gateway authorizes the current Gateway cookie, verifies lobby membership, and
+returns `201 Created`:
+
+```json
+{
+  "application": "example-game",
+  "lobbyId": "<opaque-lobby-id>",
+  "role": "player",
+  "token": "<signed-one-use-token>",
+  "launchPath": "/apps/example-game/#token=<url-escaped-token>"
+}
+```
+
+Ordinary game code does not call this endpoint itself. Gateway's browser shell
+calls it and navigates to `launchPath`.
+
+If the game is written in Go from this starter, use
+[`gateway.GameTokenVerifier`](../gateway/token.go). For another
+language or repository, reproduce all of its validation rules and add
+cross-language fixtures before deployment. Do not merely decode the payload.
+
+Required validation:
+
+1. Reject tokens longer than 4096 bytes.
+2. Require exactly three components and canonical unpadded base64url encoding.
+3. Require the exact header above.
+4. Verify the Ed25519 signature with `GATEWAY_GAME_TOKEN_PUBLIC_KEY`.
+5. Reject unknown or trailing JSON fields. The current allowed set includes
+   the optional `host` and `assets` claims described above; do not enforce an
+   exact field count.
+6. Require `iss == "gatewaylobby"`, a nonempty subject, the exact application
+   audience, and a UUID `jti`.
+7. Require a nonempty lobby and a role of `player` or `display` for a lobby
+   launch.
+8. Treat an absent `host` as `false`; if present, require a JSON boolean.
+   Validate every `assets` entry when the optional map is present.
+9. Reject expired tokens, an expiry at or before issue time, lifetimes above
+   five minutes, or issue times more than 30 seconds in the future.
+10. Consume each `jti` only once. Keep a bounded replay cache and remove entries
+   after expiry.
+
+Token integration tests must include payloads emitted by Gateway's actual
+`GameTokenIssuer` (or checked-in fixtures produced by it) for both an owner and
+a non-owner. A handcrafted map containing `"host": false` is not equivalent to
+a real non-owner token, because Gateway omits that claim.
+
+Generate the keypair once with:
+
+```sh
+go run ./cmd/game-keygen
+```
+
+Secrets and configuration:
+
+- Gateway alone receives `GATEWAY_GAME_TOKEN_PRIVATE_KEY`.
+- Each game receives only the matching `GATEWAY_GAME_TOKEN_PUBLIC_KEY`.
+- Never put the private key in a game container, browser bundle, repository,
+  Caddyfile, or manifest.
+
+## 6. Exchange the launch token for a game session
+
+The Gateway response contains a launch path like:
+
+```text
+/apps/example-game/#token=<signed-token>
+```
+
+The URL fragment is not sent in the HTTP request or proxy logs. Browser code
+must read it and exchange it with the game API. The reference convention is:
+
+```http
+POST /api/apps/example-game/v1/session
+Authorization: Bearer <signed-token>
+```
+
+After successful verification:
+
+1. Find or create game state keyed by the signed `lobby` claim.
+2. Reattach an existing signed `sub` to the same seat when reconnecting.
+3. Store subject, lobby, role, display name, and host permission in a
+   server-side session.
+4. Issue a cryptographically random, opaque, HTTP-only cookie.
+5. Return the caller's authoritative game snapshot.
+6. Immediately remove the fragment from browser history with
+   `history.replaceState`.
+
+Production cookie requirements:
+
+```text
+Secure
+HttpOnly
+SameSite=Strict
+Path=/
+no Domain attribute
+```
+
+Use a unique `__Host-<game>` cookie name so multiple games do not collide. A
+separate, non-prefixed cookie may be used for explicit loopback development
+when HTTPS is unavailable. Never store the Gateway token or game session token
+in local storage.
+
+All authenticated game API responses should use `Cache-Control: no-store`.
+Fingerprint static asset filenames or make HTML, JavaScript, and CSS revalidate
+so a deployment cannot leave one player running an old client.
+
+## 7. Implement authoritative multiplayer behavior
+
+The browser is a view and input device. The server decides whether every move
+is legal and computes every result.
+
+The reference game demonstrates the baseline expected of multiplayer games:
+
+- state is keyed by signed lobby ID;
+- subjects, not display names, identify players;
+- the same subject reconnects to the same seat;
+- display sessions may observe but cannot call player mutations;
+- host-only mutations verify the signed host permission server-side;
+- each accepted state change increments a monotonically increasing revision;
+- clients obtain a complete snapshot initially and after gaps;
+- invalid, duplicate, out-of-turn, or completed-game actions fail safely;
+- winner and draw results are computed on the server;
+- names are inserted with text APIs such as `textContent`, not `innerHTML`;
+- in-memory games and sessions have explicit maximum counts and TTL cleanup;
+- persistent games use a game-owned database and migration process.
+
+Polling is acceptable for a small reference game. A game may own its own
+WebSocket endpoint, but Caddy must route it under the game's API prefix and the
+same authentication and authoritative-state rules still apply.
+
+For a round-based game, the current reference pattern is:
+
+- show the named winner or draw to everyone;
+- expose rematch capability only to the signed lobby host;
+- keep the same subjects and seats for a rematch;
+- reset shared server state and increment the revision;
+- let other clients observe the reset through normal synchronization.
+
+Future party mode belongs to Gateway, not to individual game containers. A
+game should eventually report an authoritative result and return players to
+Gateway's timed voting flow. Do not build independent party voting or
+cross-game scoring into a new game.
+
+## 8. Required public and internal routes
+
+At minimum, implement these routes or equivalent game-specific endpoints under
+the same prefixes:
+
+| Route | Purpose |
+|---|---|
+| `GET /health/ready` | Internal container readiness. |
+| `GET /apps/<slug>/` | Browser entry point and static assets. |
+| `POST /api/apps/<slug>/v1/session` | One-use Gateway-token exchange. |
+| `GET /api/apps/<slug>/v1/state` | Recommended complete authoritative snapshot. |
+
+All game APIs must remain under `/api/apps/<slug>/v1`. Do not add game APIs to
+Gateway's `/api/gateway/v1` namespace.
+
+## 9. Container and Unraid deployment
+
+Create a multi-stage Dockerfile that:
+
+- uses pinned base-image versions;
+- downloads dependencies before copying frequently changing source where
+  practical;
+- compiles a production artifact;
+- copies only runtime files into the final image;
+- runs as a dedicated non-root user;
+- declares the internal application port;
+- contains no credentials.
+
+In Unraid **Docker → Add Container**, the game normally needs:
+
+- the private GHCR image with an immutable `sha-<full-commit>` tag;
+- bridge networking;
+- one host-port to container-port mapping;
+- `HTTP_ADDR=:<container-port>`;
+- `GATEWAY_GAME_TOKEN_PUBLIC_KEY=<matching public key>`;
+- game-specific capacity, TTL, cookie, and dependency variables;
+- no Gateway database URL and no Gateway private signing key.
+
+Keep the public-key value synchronized with Gateway. A key rotation must deploy
+compatible verification keys to games before Gateway begins signing only with
+the new private key.
+
+## 10. Add Caddy routing
+
+Add a matcher before Gateway's fallback handler:
+
+```caddyfile
+@example_game path /apps/example-game/* /api/apps/example-game/v1/*
+handle @example_game {
+    reverse_proxy {$EXAMPLE_GAME_UPSTREAM}
+}
+```
+
+Add `EXAMPLE_GAME_UPSTREAM` to the Caddy container, for example
+`192.168.86.127:8092`. This is the game's Unraid host port, not its container
+port unless both happen to match.
+
+Validate and reload Caddy:
+
+```sh
+docker exec caddy-gateway caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker exec caddy-gateway caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+Test the private Caddy port and public origin. Do not cache `/api/*`, launch
+responses, or authenticated state. WebSocket upgrades are handled by Caddy's
+`reverse_proxy`.
+
+## 11. Register the game in Gateway
+
+Deployment and catalog registration are separate operations. The game can be
+healthy but invisible until registration is complete.
+
+In Gateway's administrator UI:
+
+1. Paste the complete manifest JSON and select **Import for review**.
+2. Enter the exact slug in **Review pending manifest** and approve it.
+3. Activate the resulting draft application.
+4. Open **Access** for the application.
+5. Add the intended grants and select **Confirm and save policy**. For the
+   public guest model used by Tic-Tac-Toe, add `guest:*`.
+6. Confirm that the application shows `available` and the expected public
+   status.
+
+This uses existing Gateway catalog tables. Adding a game does not require a
+Gateway SQL schema migration. A game that needs persistence manages its own
+database separately.
+
+## 12. CI and image publication
+
+A game repository should run, at minimum:
+
+- formatter checks;
+- static analysis or linting;
+- unit tests for game rules;
+- token validation tests, including wrong audience, expiry, tampering, and
+  replay;
+- HTTP tests for role and host authorization;
+- reconnect and authoritative-snapshot tests;
+- an end-to-end test from Gateway lobby launch through gameplay;
+- a production Docker build;
+- dependency and vulnerability checks.
+
+The starter's [`container.yml`](../.github/workflows/container.yml) publishes
+release tags and immutable full-commit SHA tags only after an intentional tag
+push or manual run. Production Unraid deployments should use the immutable
+tag. A game may add publication from `main` after that policy is deliberate.
+
+## 13. Definition of done
+
+A new game is ready for a first deployment only when all of these are true:
+
+- [ ] The manifest passes `gateway.ParseManifest` or an equivalent fixture.
+- [ ] The container runs as non-root and has a working readiness endpoint.
+- [ ] The private signing key exists only in Gateway; the game has the public
+      key.
+- [ ] Launch tokens are fully verified and one-use.
+- [ ] The browser exchanges the fragment token for an HTTP-only game cookie
+      and removes the fragment.
+- [ ] Server-side sessions retain signed subject, lobby, role, display name,
+      and host permission.
+- [ ] Player, display, and host permissions are enforced by the server.
+- [ ] Game state and results are authoritative and revisioned.
+- [ ] Reconnect returns the same seat and current state.
+- [ ] Capacity and cleanup are bounded.
+- [ ] Static assets cannot remain stale across deployments.
+- [ ] Both public path prefixes are routed through Caddy.
+- [ ] The image is published with an immutable tag and installed in Unraid.
+- [ ] The manifest is imported, approved, activated, and given an explicit
+      access policy.
+- [ ] Tests cover the complete Gateway-to-game launch and at least one game
+      completion.
+
+## 14. Source-of-truth files
+
+When documentation and assumptions disagree, inspect and test these files:
+
+- Manifest parser: [`gateway/manifest.go`](../gateway/manifest.go)
+- Launch-token contract: [`gateway/token.go`](../gateway/token.go)
+- Gateway lobby launch: [`internal/lobby/http.go`](https://github.com/mhandewith/gatewaylobby/blob/main/internal/lobby/http.go)
+- Starter service: [`server.go`](../server.go)
+- Starter browser: [`web`](../web)
+- Starter HTTP/contract proof: [`server_test.go`](../server_test.go)
+- Starter Dockerfile: [`Dockerfile`](../Dockerfile)
+- CI workflow: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+- Image workflow: [`.github/workflows/container.yml`](../.github/workflows/container.yml)
+- Gateway source and feature-complete reference: [mhandewith/gatewaylobby](https://github.com/mhandewith/gatewaylobby)

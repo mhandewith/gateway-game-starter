@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+bin
+coverage
+docs
+*.exe
+*.test
+*.out
+*.log
+*.tmp
