@@ -41,11 +41,24 @@ The game owns:
 - its browser assets and game-specific API;
 - its own secure browser session after launch-token exchange;
 - reconnect behavior, revisioning, capacity, and cleanup;
-- its own persistence, if it needs any. A game must not use Gateway's database
-  or Gateway's SQL credentials.
+- game-specific save schemas and validation; durable storage is owned by Gateway.
 
 Do not rebuild Gateway lobby or QR behavior inside a game. Do not let browser
 JSON choose a subject, lobby ID, role, host permission, or result.
+
+## Mandatory persistent data policy
+
+Gateway Lobby owns all durable game data and stores it in its existing SQL database. This includes saved games, character progression, inventories, achievements, scores and future leaderboard records. Games own gameplay rules, not durable storage infrastructure.
+
+- Use documented Gateway persistence APIs from the game backend. Inspect the current Gateway source and contract before implementation. Never assume an endpoint exists.
+- Do not create a game-owned database, JSON save file, SQLite store, persistent Docker volume, or browser-local durable account save as a substitute. Do not connect directly to Gateway SQL or distribute its SQL credentials.
+- Scope data by application slug and verified Gateway account subject, with server-enforced authorization. Never trust browser-supplied ownership or allow cross-game access. Guest gameplay state may be temporary in memory; account durability and purge behavior must follow Gateway account policy.
+- Use versioned save payloads, bounded sizes, revision/conflict checks and idempotent writes where appropriate. Validate game results server-side before persisting authoritative progression.
+- If a required persistence capability is missing, stop that integration work and request a Gateway change. Create a documented change request describing the use case, proposed API and data contract, authorization, SQL migration, retention/purge behavior, concurrency, and acceptance tests. Submit it to the Gateway repository or provide it to the maintainer for approval. Do not silently invent APIs, modify Gateway without approval, or ship a separate persistence fallback.
+- Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
+- Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
+
+This policy supersedes any older game-owned persistence guidance. It does not assert that Gateway already implements the required persistence APIs.
 
 ## 2. Choose the application identity
 
@@ -132,7 +145,7 @@ GET /health/ready
 ```
 
 Return `200 OK` only when the game can accept launches. The reference service
-returns a small `ready` text body. A game with a database or other required
+returns a small `ready` text body. A game with a required Gateway persistence API or other required
 dependency should include that dependency in readiness.
 
 The game container should also:
@@ -335,7 +348,7 @@ The reference game demonstrates the baseline expected of multiplayer games:
 - winner and draw results are computed on the server;
 - names are inserted with text APIs such as `textContent`, not `innerHTML`;
 - in-memory games and sessions have explicit maximum counts and TTL cleanup;
-- persistent games use a game-owned database and migration process.
+- persistent games use Gateway-owned persistence APIs and Gateway-managed migrations.
 
 Polling is acceptable for a small reference game. A game may own its own
 WebSocket endpoint, but Caddy must route it under the game's API prefix and the
@@ -439,8 +452,7 @@ In Gateway's administrator UI:
    status.
 
 This uses existing Gateway catalog tables. Adding a game does not require a
-Gateway SQL schema migration. A game that needs persistence manages its own
-database separately.
+Gateway SQL schema migration. A game that needs persistence uses Gateway-owned storage; missing capabilities require an approved Gateway change.
 
 ## 12. CI and image publication
 
@@ -484,6 +496,7 @@ A new game is ready for a first deployment only when all of these are true:
 - [ ] The image is published with an immutable tag and installed in Unraid.
 - [ ] The manifest is imported, approved, activated, and given an explicit
       access policy.
+- [ ] Required durable data is stored through Gateway persistence APIs; no separate production store exists.
 - [ ] Tests cover the complete Gateway-to-game launch and at least one game
       completion.
 
