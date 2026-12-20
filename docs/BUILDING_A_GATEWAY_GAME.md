@@ -118,7 +118,10 @@ guest access is the `guest:*` grant; registered-user access can use
 The current catalog supports a new application's initial manifest import. It
 does not yet provide a general manifest-version update workflow for an already
 registered slug. Do not assume that changing a manifest file automatically
-updates the catalog.
+updates the catalog. Gateway schema level 21 optionally supports asset-only
+updates through a versioned registration bundle; see [Game assets](GAME_ASSETS.md)
+for packaging and serving default artwork separately from the starter's base
+manifest.
 
 ## 4. Implement the health endpoint
 

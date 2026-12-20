@@ -24,15 +24,16 @@ Read these files completely before changing code:
 
 1. [`BUILDING_A_GATEWAY_GAME.md`](BUILDING_A_GATEWAY_GAME.md)
 2. [`GAME_INTEGRATION.md`](GAME_INTEGRATION.md)
-3. [`../README.md`](../README.md)
-4. [`../gateway/manifest.go`](../gateway/manifest.go)
-5. [`../gateway/token.go`](../gateway/token.go)
-6. [`../server.go`](../server.go)
-7. [`../server_test.go`](../server_test.go)
-8. [`../web/app.js`](../web/app.js)
-9. [`../Dockerfile`](../Dockerfile)
-10. [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-11. [`../.github/workflows/container.yml`](../.github/workflows/container.yml)
+3. [`GAME_ASSETS.md`](GAME_ASSETS.md)
+4. [`../README.md`](../README.md)
+5. [`../gateway/manifest.go`](../gateway/manifest.go)
+6. [`../gateway/token.go`](../gateway/token.go)
+7. [`../server.go`](../server.go)
+8. [`../server_test.go`](../server_test.go)
+9. [`../web/app.js`](../web/app.js)
+10. [`../Dockerfile`](../Dockerfile)
+11. [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+12. [`../.github/workflows/container.yml`](../.github/workflows/container.yml)
 
 Treat the Go contract implementation and its tests as authoritative when prose
 is ambiguous. Report any conflict before implementing around it.
@@ -50,6 +51,9 @@ is ambiguous. Report any conflict before implementing around it.
 - Add unit, HTTP, authorization, reconnect, and complete-game tests.
 - Keep the non-root container and intentional GHCR publication workflow.
 - Document Caddy routing, Unraid parameters, manifest registration, and updates.
+- For public default PNG artwork, use the Gateway asset registry and versioned
+  registration bundle when Gateway schema level 21 is available; see
+  [Game assets](GAME_ASSETS.md). Keep standalone development functional.
 
 Do not put Gateway’s private signing key in the game, authorize with display
 names, trust browser-selected identity or lobby values, share Gateway’s SQL

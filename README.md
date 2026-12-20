@@ -20,7 +20,8 @@ returns a revisioned authoritative placeholder state.
 
 Read [Building a Gateway game](docs/BUILDING_A_GATEWAY_GAME.md) before adding
 game logic. Use [the AI implementation brief](docs/AI_NEW_GAME_BRIEF.md) when
-starting a game with a coding agent.
+starting a game with a coding agent. For Gateway-hosted default artwork, see
+[Game assets](docs/GAME_ASSETS.md).
 
 ## Start a new game
 
