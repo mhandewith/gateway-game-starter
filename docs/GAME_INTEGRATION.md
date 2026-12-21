@@ -68,6 +68,11 @@ identity, revision, reconnect, role, and round-transition rules still apply.
 
 ## Mandatory persistent data policy
 
+For current protected endpoints, credentials, compare-and-swap semantics,
+authoritative gold/inventory examples, and failure handling, read
+[Authoritative player progress](AUTHORITATIVE_PROGRESS.md). The game backend
+computes every mutation; Gateway supplies protected storage, not game rules.
+
 Gateway Lobby owns all durable game data and stores it in its existing SQL database. This includes saved games, character progression, inventories, achievements, scores and future leaderboard records. Games own gameplay rules, not durable storage infrastructure.
 
 - Use documented Gateway persistence APIs from the game backend. Inspect the current Gateway source and contract before implementation. Never assume an endpoint exists.
@@ -78,7 +83,17 @@ Gateway Lobby owns all durable game data and stores it in its existing SQL datab
 - Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
 - Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
 
-This policy supersedes any older game-owned persistence guidance. It does not assert that Gateway already implements the required persistence APIs.
+This policy supersedes any older game-owned persistence guidance.
+
+## Application asset discovery
+
+The game serves its immutable default PNG selection at
+`GET /.well-known/gateway-assets` from the same internal authority as its
+health endpoint. Gateway administrators explicitly pull this versioned
+baseline with **Update Assets**. The response is available in standalone mode,
+contains no credentials or player state, and is built from the same local
+bytes used for standalone rendering. Gateway overrides remain authoritative
+over the copied baseline. See [Game assets](GAME_ASSETS.md).
 
 ## Reference round API
 

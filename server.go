@@ -50,6 +50,8 @@ type serviceConfig struct {
 	maxSessions  int
 	sessionTTL   time.Duration
 	lobbyIdleTTL time.Duration
+	managedSaves *gateway.ManagedSaveClient
+	assetLibrary *gateway.AssetLibrary
 }
 
 type service struct {
@@ -66,6 +68,8 @@ type service struct {
 	lobbyIdleTTL time.Duration
 	lobbies      map[string]*lobbyEntry
 	sessions     map[string]identity
+	managedSaves *gateway.ManagedSaveClient
+	assetLibrary *gateway.AssetLibrary
 	web          http.Handler
 }
 
@@ -92,6 +96,12 @@ func newService(publicKey ed25519.PublicKey, config serviceConfig) (*service, er
 	} else if !config.standalone {
 		return nil, errors.New("Gateway public key required outside standalone mode")
 	}
+	if config.standalone && config.managedSaves != nil {
+		return nil, errors.New("managed saves are unavailable in standalone mode")
+	}
+	if config.assetLibrary == nil {
+		return nil, errors.New("asset library required")
+	}
 	root, err := fs.Sub(webFiles, "web")
 	if err != nil {
 		return nil, err
@@ -101,7 +111,9 @@ func newService(publicKey ed25519.PublicKey, config serviceConfig) (*service, er
 		maxLobbies: config.maxLobbies, maxSessions: config.maxSessions,
 		sessionTTL: config.sessionTTL, lobbyIdleTTL: config.lobbyIdleTTL,
 		lobbies: map[string]*lobbyEntry{}, sessions: map[string]identity{},
-		web: http.FileServer(http.FS(root)),
+		managedSaves: config.managedSaves,
+		assetLibrary: config.assetLibrary,
+		web:          http.FileServer(http.FS(root)),
 	}, nil
 }
 
@@ -112,6 +124,7 @@ func (s *service) handler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ready\n"))
 	})
+	mux.Handle("GET "+gateway.AssetSourcePath, s.assetLibrary)
 	mux.HandleFunc("POST "+gameAPIBase+"/session", s.handshake)
 	if s.standalone {
 		mux.HandleFunc("POST "+gameAPIBase+"/standalone-session", s.standaloneSession)

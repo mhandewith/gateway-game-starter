@@ -5,9 +5,11 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,9 +27,13 @@ func testService(t *testing.T, secure bool) (*service, *gateway.GameTokenIssuer,
 		t.Fatal(err)
 	}
 	now := time.Unix(2000000000, 0)
+	assets, err := defaultAssetLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
 	service, err := newService(publicKey, serviceConfig{
 		secureCookie: secure, maxLobbies: 10, maxSessions: 20,
-		sessionTTL: time.Hour, lobbyIdleTTL: time.Hour,
+		sessionTTL: time.Hour, lobbyIdleTTL: time.Hour, assetLibrary: assets,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +114,7 @@ func TestRoutesUseGatewayPrefixes(t *testing.T) {
 	}{
 		{"/health/ready", http.StatusOK},
 		{gameBase + "/", http.StatusOK},
+		{gateway.AssetSourcePath, http.StatusOK},
 		{"/", http.StatusNotFound},
 		{"/api/gateway/v1/state", http.StatusNotFound},
 	} {
@@ -121,14 +128,24 @@ func TestRoutesUseGatewayPrefixes(t *testing.T) {
 }
 
 func TestStandaloneModeNeedsNoGatewayAndAssignsOneHost(t *testing.T) {
+	assets, err := defaultAssetLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
 	service, err := newService(nil, serviceConfig{
 		standalone: true, secureCookie: false, maxLobbies: 10, maxSessions: 20,
-		sessionTTL: time.Hour, lobbyIdleTTL: time.Hour,
+		sessionTTL: time.Hour, lobbyIdleTTL: time.Hour, assetLibrary: assets,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	handler := service.handler()
+	assetRequest := httptest.NewRequest(http.MethodGet, gateway.AssetSourcePath, nil)
+	assetResponse := httptest.NewRecorder()
+	handler.ServeHTTP(assetResponse, assetRequest)
+	if assetResponse.Code != http.StatusOK {
+		t.Fatalf("standalone asset source status=%d", assetResponse.Code)
+	}
 	rootRequest := httptest.NewRequest(http.MethodGet, "/", nil)
 	rootResponse := httptest.NewRecorder()
 	handler.ServeHTTP(rootResponse, rootRequest)
@@ -170,9 +187,49 @@ func TestStandaloneEndpointIsAbsentInGatewayMode(t *testing.T) {
 		t.Fatalf("standalone endpoint status=%d", response.Code)
 	}
 	if _, err := newService(nil, serviceConfig{
-		maxLobbies: 1, maxSessions: 1, sessionTTL: time.Hour, lobbyIdleTTL: time.Hour,
+		maxLobbies: 1, maxSessions: 1, sessionTTL: time.Hour, lobbyIdleTTL: time.Hour, assetLibrary: mustAssetLibrary(t),
 	}); err == nil {
 		t.Fatal("Gateway mode accepted a missing public key")
+	}
+}
+
+func mustAssetLibrary(t *testing.T) *gateway.AssetLibrary {
+	t.Helper()
+	library, err := defaultAssetLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return library
+}
+
+func TestGatewayAssetSource(t *testing.T) {
+	service, _, _ := testService(t, false)
+	request := httptest.NewRequest(http.MethodGet, gateway.AssetSourcePath, nil)
+	response := httptest.NewRecorder()
+	service.handler().ServeHTTP(response, request)
+	var source struct {
+		SchemaVersion int    `json:"schemaVersion"`
+		Application   string `json:"application"`
+		AssetBundle   struct {
+			Version int64             `json:"version"`
+			Images  map[string][]byte `json:"images"`
+		} `json:"assetBundle"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &source); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "application/json; charset=utf-8" || source.SchemaVersion != 1 || source.Application != gameSlug || source.AssetBundle.Version != 1 || len(source.AssetBundle.Images) != 1 {
+		t.Fatalf("status=%d headers=%#v source=%#v", response.Code, response.Header(), source)
+	}
+	if _, err := png.Decode(bytes.NewReader(source.AssetBundle.Images["player"])); err != nil {
+		t.Fatalf("player asset is not a PNG: %v", err)
+	}
+
+	request = httptest.NewRequest(http.MethodPost, gateway.AssetSourcePath, nil)
+	response = httptest.NewRecorder()
+	service.handler().ServeHTTP(response, request)
+	if response.Code != http.StatusMethodNotAllowed || !strings.Contains(response.Header().Get("Allow"), http.MethodGet) {
+		t.Fatalf("POST status=%d allow=%q", response.Code, response.Header().Get("Allow"))
 	}
 }
 

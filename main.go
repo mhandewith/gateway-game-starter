@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/mhandewith/gateway-game-starter/gateway"
 )
 
 func main() {
@@ -56,6 +58,22 @@ func main() {
 	if err != nil {
 		log.Fatal("GAME_LOBBY_IDLE_TTL must be a positive duration")
 	}
+	managedBaseURL := os.Getenv("GATEWAY_MANAGED_SAVE_BASE_URL")
+	managedKey := os.Getenv("GATEWAY_MANAGED_SAVE_KEY")
+	if (managedBaseURL == "") != (managedKey == "") {
+		log.Fatal("GATEWAY_MANAGED_SAVE_BASE_URL and GATEWAY_MANAGED_SAVE_KEY must be set together")
+	}
+	var managedSaves *gateway.ManagedSaveClient
+	if managedBaseURL != "" {
+		managedSaves, err = gateway.NewManagedSaveClient(managedBaseURL, gameSlug, managedKey, nil)
+		if err != nil {
+			log.Fatal("invalid managed save configuration")
+		}
+	}
+	assetLibrary, err := defaultAssetLibrary()
+	if err != nil {
+		log.Fatal("invalid embedded asset library")
+	}
 
 	game, err := newService(publicKey, serviceConfig{
 		standalone:   standalone,
@@ -64,6 +82,8 @@ func main() {
 		maxSessions:  maxSessions,
 		sessionTTL:   sessionTTL,
 		lobbyIdleTTL: lobbyIdleTTL,
+		managedSaves: managedSaves,
+		assetLibrary: assetLibrary,
 	})
 	if err != nil {
 		log.Fatal("configure game service")

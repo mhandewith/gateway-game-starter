@@ -48,6 +48,12 @@ JSON choose a subject, lobby ID, role, host permission, or result.
 
 ## Mandatory persistent data policy
 
+Gateway schema level 23 provides the protected backend-only API described in
+[Authoritative player progress](AUTHORITATIVE_PROGRESS.md). The included
+`gateway.ManagedSaveClient` implements its credential, validation,
+bounded-response, revision, and error contract. Use it for authoritative gold,
+inventory, rewards, unlocks, scores, and progression.
+
 Gateway Lobby owns all durable game data and stores it in its existing SQL database. This includes saved games, character progression, inventories, achievements, scores and future leaderboard records. Games own gameplay rules, not durable storage infrastructure.
 
 - Use documented Gateway persistence APIs from the game backend. Inspect the current Gateway source and contract before implementation. Never assume an endpoint exists.
@@ -58,7 +64,7 @@ Gateway Lobby owns all durable game data and stores it in its existing SQL datab
 - Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
 - Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
 
-This policy supersedes any older game-owned persistence guidance. It does not assert that Gateway already implements the required persistence APIs.
+This policy supersedes any older game-owned persistence guidance.
 
 ## 2. Choose the application identity
 
@@ -156,6 +162,20 @@ The game container should also:
 - run as a non-root user;
 - expose only its application port;
 - log configuration failures without printing secrets.
+
+## 4a. Replace and expose the standalone asset library
+
+The starter always serves `GET /.well-known/gateway-assets`, including in
+standalone mode. Replace the placeholder in `asset_library.go` with the game's
+committed or deterministically generated PNGs, while retaining those same
+bytes for local rendering and network fallback. Increment the independent
+library version whenever the Gateway-selected membership or bytes change.
+
+Do not put saves, gold, inventory, account state, credentials, or mutable data
+in this endpoint. It is immutable application metadata. Gateway discovers the
+source from the approved `healthUrl` and an administrator explicitly clicks
+**Update Assets**; the game never pushes assets and receives no administrator
+credential. See [Game assets](GAME_ASSETS.md) for limits and tests.
 
 ### Standalone local development
 
@@ -350,6 +370,15 @@ The reference game demonstrates the baseline expected of multiplayer games:
 - in-memory games and sessions have explicit maximum counts and TTL cleanup;
 - persistent games use Gateway-owned persistence APIs and Gateway-managed migrations.
 
+- browsers submit commands, never authoritative balances or complete saves;
+- gold, inventory, rewards, unlocks, and cheat-sensitive progression use the
+  backend-only managed-save API with durable operation receipts and CAS.
+
+Derive a protected-save owner only with `gateway.AccountIDFromSubject` from
+the verified identity retained in the game session. Guests and displays cannot
+mutate protected progress. See
+[Authoritative player progress](AUTHORITATIVE_PROGRESS.md) for initialization,
+safe reward/purchase algorithms, conflict reconciliation, and required tests.
 Polling is acceptable for a small reference game. A game may own its own
 WebSocket endpoint, but Caddy must route it under the game's API prefix and the
 same authentication and authoritative-state rules still apply.
@@ -404,6 +433,9 @@ In Unraid **Docker → Add Container**, the game normally needs:
 - `GATEWAY_GAME_TOKEN_PUBLIC_KEY=<matching public key>`;
 - game-specific capacity, TTL, cookie, and dependency variables;
 - no Gateway database URL and no Gateway private signing key.
+- `GATEWAY_MANAGED_SAVE_BASE_URL=<private backend-reachable Gateway URL>` when
+  protected progress is required;
+- `GATEWAY_MANAGED_SAVE_KEY=<application-specific raw token>` as a secret;
 
 Keep the public-key value synchronized with Gateway. A key rotation must deploy
 compatible verification keys to games before Gateway begins signing only with
@@ -492,10 +524,18 @@ A new game is ready for a first deployment only when all of these are true:
 - [ ] Reconnect returns the same seat and current state.
 - [ ] Capacity and cleanup are bounded.
 - [ ] Static assets cannot remain stale across deployments.
+- [ ] The embedded standalone asset library and
+      `/.well-known/gateway-assets` contain the same selected PNG bytes.
+- [ ] Asset-library membership or byte changes increment the library version,
+      and the Gateway administrator's **Update Assets** action is verified.
 - [ ] Both public path prefixes are routed through Caddy.
 - [ ] The image is published with an immutable tag and installed in Unraid.
 - [ ] The manifest is imported, approved, activated, and given an explicit
       access policy.
+- [ ] Authoritative gold, inventory, rewards, scores, unlocks, and progression
+      are computed by the backend and stored through protected managed saves.
+- [ ] Durable mutations use CAS and idempotent operation receipts; guests,
+      displays, and browser-supplied owners or balances cannot mutate them.
 - [ ] Required durable data is stored through Gateway persistence APIs; no separate production store exists.
 - [ ] Tests cover the complete Gateway-to-game launch and at least one game
       completion.
@@ -506,6 +546,8 @@ When documentation and assumptions disagree, inspect and test these files:
 
 - Manifest parser: [`gateway/manifest.go`](../gateway/manifest.go)
 - Launch-token contract: [`gateway/token.go`](../gateway/token.go)
+- Asset pull contract: [`gateway/asset_library.go`](../gateway/asset_library.go)
+- Game asset selection: [`asset_library.go`](../asset_library.go)
 - Gateway lobby launch: [`internal/lobby/http.go`](https://github.com/mhandewith/gatewaylobby/blob/main/internal/lobby/http.go)
 - Starter service: [`server.go`](../server.go)
 - Starter browser: [`web`](../web)

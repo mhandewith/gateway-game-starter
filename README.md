@@ -21,7 +21,15 @@ returns a revisioned authoritative placeholder state.
 Read [Building a Gateway game](docs/BUILDING_A_GATEWAY_GAME.md) before adding
 game logic. Use [the AI implementation brief](docs/AI_NEW_GAME_BRIEF.md) when
 starting a game with a coding agent. For Gateway-hosted default artwork, see
-[Game assets](docs/GAME_ASSETS.md).
+[Game assets](docs/GAME_ASSETS.md). For authoritative gold, inventory, rewards,
+and progression, read [Authoritative player progress](docs/AUTHORITATIVE_PROGRESS.md)
+before implementing save or economy endpoints.
+
+The starter serves a validated example asset library at
+`GET /.well-known/gateway-assets` in both standalone and Gateway modes. Replace
+the placeholder in `asset_library.go`, keep those bytes available to standalone
+rendering, and increment its independent library version whenever a selected
+key or PNG changes. Gateway administrators can then use **Update Assets**.
 
 ## Start a new game
 
@@ -43,6 +51,12 @@ confirm that no starter identity remains accidentally.
 
 ## Mandatory persistent data policy
 
+Gateway provides a protected backend-only managed-save API for bounded
+authoritative account progression. The starter includes an application-scoped
+Go client in `gateway/managed_save.go`. Use it for gold, currency, inventory,
+unlocks, reward receipts, and cheat-sensitive progress; see
+[Authoritative player progress](docs/AUTHORITATIVE_PROGRESS.md).
+
 Gateway Lobby owns all durable game data and stores it in its existing SQL database. This includes saved games, character progression, inventories, achievements, scores and future leaderboard records. Games own gameplay rules, not durable storage infrastructure.
 
 - Use documented Gateway persistence APIs from the game backend. Inspect the current Gateway source and contract before implementation. Never assume an endpoint exists.
@@ -53,7 +67,7 @@ Gateway Lobby owns all durable game data and stores it in its existing SQL datab
 - Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
 - Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
 
-This policy supersedes any older game-owned persistence guidance. It does not assert that Gateway already implements the required persistence APIs.
+This policy supersedes any older game-owned persistence guidance.
 
 ## Local checks
 

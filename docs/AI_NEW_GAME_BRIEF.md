@@ -24,16 +24,20 @@ Read these files completely before changing code:
 
 1. [`BUILDING_A_GATEWAY_GAME.md`](BUILDING_A_GATEWAY_GAME.md)
 2. [`GAME_INTEGRATION.md`](GAME_INTEGRATION.md)
-3. [`GAME_ASSETS.md`](GAME_ASSETS.md)
-4. [`../README.md`](../README.md)
-5. [`../gateway/manifest.go`](../gateway/manifest.go)
-6. [`../gateway/token.go`](../gateway/token.go)
-7. [`../server.go`](../server.go)
-8. [`../server_test.go`](../server_test.go)
-9. [`../web/app.js`](../web/app.js)
-10. [`../Dockerfile`](../Dockerfile)
-11. [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-12. [`../.github/workflows/container.yml`](../.github/workflows/container.yml)
+3. [`AUTHORITATIVE_PROGRESS.md`](AUTHORITATIVE_PROGRESS.md)
+4. [`GAME_ASSETS.md`](GAME_ASSETS.md)
+5. [`../README.md`](../README.md)
+6. [`../gateway/manifest.go`](../gateway/manifest.go)
+7. [`../gateway/token.go`](../gateway/token.go)
+8. [`../gateway/managed_save.go`](../gateway/managed_save.go)
+9. [`../gateway/asset_library.go`](../gateway/asset_library.go)
+10. [`../asset_library.go`](../asset_library.go)
+11. [`../server.go`](../server.go)
+12. [`../server_test.go`](../server_test.go)
+13. [`../web/app.js`](../web/app.js)
+14. [`../Dockerfile`](../Dockerfile)
+15. [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+16. [`../.github/workflows/container.yml`](../.github/workflows/container.yml)
 
 Treat the Go contract implementation and its tests as authoritative when prose
 is ambiguous. Report any conflict before implementing around it.
@@ -50,7 +54,7 @@ Gateway Lobby owns all durable game data and stores it in its existing SQL datab
 - Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
 - Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
 
-This policy supersedes any older game-owned persistence guidance. It does not assert that Gateway already implements the required persistence APIs.
+This policy supersedes any older game-owned persistence guidance.
 
 ## Required work
 
@@ -63,11 +67,23 @@ This policy supersedes any older game-owned persistence guidance. It does not as
 - Reattach the same signed subject to the same seat on reconnect.
 - Add capacity limits, TTL cleanup, readiness, and graceful shutdown.
 - Add unit, HTTP, authorization, reconnect, and complete-game tests.
+- Use the backend-only Gateway managed-save client for authoritative gold,
+  currency, inventory, rewards, unlocks, and progression. Derive the account
+  UUID only from the verified server session and use durable operation receipts
+  plus compare-and-swap revisions.
 - Keep the non-root container and intentional GHCR publication workflow.
 - Document Caddy routing, Unraid parameters, manifest registration, and updates.
-- For public default PNG artwork, use the Gateway asset registry and versioned
-  registration bundle when Gateway schema level 21 is available; see
-  [Game assets](GAME_ASSETS.md). Keep standalone development functional.
+- Replace the starter asset placeholder with a committed/embedded standalone
+  library and keep `GET /.well-known/gateway-assets` working without Gateway.
+- Increment the asset library version when selected keys or PNG bytes change;
+  test exact keys, base64 decoding, PNG validity, and wrong-method handling.
+- Document the administrator **Update Assets** pull. Never push assets with an
+  admin credential or place saves, gold, inventory, or player data in the
+  well-known response.
+- For public default PNG artwork, use the Gateway asset registry and the
+  well-known versioned pull contract; retain manifest bundles as a deployment
+  fallback. See [Game assets](GAME_ASSETS.md). Keep standalone development
+  functional.
 
 Do not put Gateway’s private signing key in the game, authorize with display
 names, trust browser-selected identity or lobby values, connect directly to Gateway’s SQL

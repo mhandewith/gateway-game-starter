@@ -1,0 +1,231 @@
+# Authoritative player progress
+
+Use Gateway's server-managed save API for gold, currency, inventory, character
+progression, unlocks, achievements, reward claims, cheat-sensitive scores, and
+other durable state controlled by the game backend. Gateway schema level 23 or
+newer is required.
+
+Gateway owns durable SQL storage and compare-and-swap revisions. The game
+backend remains authoritative for gameplay rules, commands, reward
+calculation, idempotency, schema migration, and deciding the complete next
+snapshot. The browser is only a view and input device.
+
+## Non-negotiable authority boundary
+
+- Derive the player from the verified launch-token subject retained in the
+  server-side game session. `gateway.AccountIDFromSubject` accepts only a
+  canonical `account:<uuid>` subject.
+- Never accept an account UUID, save owner, gold balance, inventory, reward
+  amount, score, or complete next save from browser JSON.
+- Browser requests contain commands such as `claimBattleReward` or
+  `buyItem`, plus the minimum command parameters. The backend verifies the
+  authenticated session, role, current game state, prices, prerequisites, and
+  command-specific operation ID before computing the mutation.
+- Display sessions and guests cannot mutate protected account progress. Guest
+  play may use bounded server memory, but must be labeled non-durable.
+- Report success only after Gateway acknowledges the protected write. Never
+  update the browser optimistically as if a failed write were durable.
+- Do not use the browser-writable `/game-saves/` API for authoritative gold,
+  inventory, rewards, purchases, scores, or progression.
+- Do not add a game database, SQLite file, JSON save file, browser local
+  storage, persistent game-container volume, or direct Gateway SQL connection.
+
+A compromised browser must be unable to grant itself value by changing a
+request body. A compromised game backend or leaked managed-save key can access
+protected saves for that application, so protect and rotate that key.
+
+## Backend configuration
+
+Generate a different random 32-byte hexadecimal credential for every game.
+Provision the raw 64-character lowercase token only to the game backend. Give
+Gateway the SHA-256 digest of the token's ASCII text:
+
+```sh
+key=$(openssl rand -hex 32)
+printf '%s' "$key" | sha256sum
+```
+
+Gateway configuration:
+
+```text
+GATEWAY_MANAGED_SAVE_KEY_HASHES={"example-game":"<sha256-hex-digest>"}
+```
+
+Game backend configuration:
+
+```text
+GATEWAY_MANAGED_SAVE_BASE_URL=http://gatewaylobby:8086
+GATEWAY_MANAGED_SAVE_KEY=<raw-64-character-token>
+```
+
+Use a trusted private container network or HTTPS. Prefer blocking the managed
+save path at the public edge. Never place the raw key in a manifest, browser
+bundle, URL, log, error message, repository, or client-visible response. The
+manifest does not provision this credential.
+
+The starter validates the two game-side settings together and constructs an
+application-scoped `gateway.ManagedSaveClient`. A real game that requires
+durable progress should additionally fail startup when they are absent.
+Standalone mode deliberately has no managed-save client; use an in-memory test
+adapter only.
+
+## HTTP contract
+
+The included client calls:
+
+```text
+GET /api/gateway/v1/managed-game-saves/<application>/<account-uuid>/<slot>
+PUT /api/gateway/v1/managed-game-saves/<application>/<account-uuid>/<slot>
+Authorization: Bearer <application-specific-backend-key>
+```
+
+The application is fixed when the client is constructed. The UUID comes only
+from the verified account subject. Application and slot names are lowercase
+letters/digits separated by single hyphens, up to 64 characters.
+
+Create a missing slot without `expectedRevision`:
+
+```json
+{
+  "formatVersion": 1,
+  "data": {
+    "gold": 0,
+    "inventory": [],
+    "unlocks": [],
+    "claimedOperations": []
+  }
+}
+```
+
+Gateway returns the stored snapshot and metadata:
+
+```json
+{
+  "application": "example-game",
+  "slot": "progress",
+  "formatVersion": 1,
+  "revision": 1,
+  "data": {
+    "gold": 0,
+    "inventory": [],
+    "unlocks": [],
+    "claimedOperations": []
+  },
+  "createdAt": "2030-01-02T03:04:05Z",
+  "updatedAt": "2030-01-02T03:04:05Z"
+}
+```
+
+Every update sends the complete next snapshot with the last observed revision:
+
+```json
+{
+  "formatVersion": 1,
+  "expectedRevision": 1,
+  "data": {
+    "gold": 100,
+    "inventory": ["starter-sword"],
+    "unlocks": [],
+    "claimedOperations": ["battle:01JEXAMPLE"]
+  }
+}
+```
+
+The game owns `formatVersion` and must explicitly migrate recognized older
+formats. Unknown newer formats are a hard compatibility error, never an empty
+save. Gateway permits 32 protected slots per account/application and 256 KiB
+of JSON per slot. Keep snapshots and receipt histories bounded.
+
+## Go client
+
+The starter includes `gateway.ManagedSaveClient`:
+
+```go
+accountID, ok := gateway.AccountIDFromSubject(session.subject)
+if !ok {
+    // Guest, display, standalone, or malformed subject: no protected write.
+}
+
+save, err := s.managedSaves.Load(ctx, accountID, "progress")
+if errors.Is(err, gateway.ErrManagedSaveNotFound) {
+    // Initialize a new bounded progress snapshot and create it with nil revision.
+}
+
+nextJSON, err := json.Marshal(nextProgress)
+saved, err := s.managedSaves.Store(
+    ctx, accountID, "progress", progressFormatVersion, nextJSON, &save.Revision,
+)
+```
+
+The client exposes distinct errors for invalid input, forbidden credentials,
+missing slots, revision conflict, quota, rate limiting, and unavailability.
+Do not send the credential or Gateway error body to the browser.
+
+## Safe gold, reward, and inventory mutations
+
+Use this server-side sequence:
+
+1. Authenticate the opaque game cookie and retrieve the server-side identity.
+2. Require `player`; reject displays and guests for durable mutations.
+3. Derive the account UUID with `gateway.AccountIDFromSubject`.
+4. Validate the command against authoritative match/campaign state.
+5. Load the protected progress slot. Treat only `ErrManagedSaveNotFound` as a
+   new account; forbidden, unavailable, and unknown-format errors are failures.
+6. Check the command's unique operation ID in the durable receipt collection.
+   If already present, return the previously committed result without paying
+   again.
+7. Compute the complete next snapshot on the backend. Use checked arithmetic,
+   enforce nonnegative balances, inventory limits, prices, prerequisites, and
+   reward caps.
+8. Record the operation receipt and resulting progress in the same snapshot.
+9. Store with `expectedRevision` from the load.
+10. On conflict, reload and reevaluate the command. On an ambiguous network
+    failure, reload and check the operation receipt before retrying.
+11. Return success only from the committed Gateway response.
+
+Never remove `expectedRevision` to force an update. Nil means create-only, not
+last-write-wins. An in-process mutex is insufficient across replicas and
+restarts. If a transaction must atomically span multiple accounts or slots,
+request a Gateway capability rather than approximating it.
+
+Receipts are part of the security design. If old receipts must be pruned, use
+an expiry or sequence policy that cannot make an old externally supplied
+operation ID payable again. Prefer backend-generated, unpredictable IDs bound
+to an authoritative event.
+
+## Browser-writable saves
+
+Gateway also has an account-cookie API at:
+
+```text
+GET|PUT /api/gateway/v1/game-saves/<application>/<slot>
+```
+
+It is appropriate only for player-controlled preferences or imports where
+tampering has no security or economy consequence. It is a separate table and
+cannot read or modify server-managed saves. Never promote browser-writable
+currency or inventory into authoritative state merely because it is stored by
+Gateway.
+
+## Required tests
+
+Test at least:
+
+- account subjects succeed while guest/display/standalone identities cannot
+  mutate durable progress;
+- browser-supplied owner IDs, balances, prices, rewards, and next snapshots are
+  ignored or rejected;
+- duplicate reward and purchase operation IDs do not pay twice;
+- stale revisions reload and reevaluate rather than overwrite;
+- ambiguous write failures reconcile by durable receipt;
+- checked arithmetic, insufficient funds, capacity, and prerequisite failures;
+- save-format migrations and unknown future formats;
+- Gateway 403, 404, 409, 422, 429, timeout, invalid response, and 503 behavior;
+- save/load across game-container restarts;
+- application and account isolation;
+- the managed-save key never appears in logs, snapshots, HTML, JavaScript, or
+  API responses.
+
+Before production, test against a Gateway with schema level 23 or newer and
+the application-specific key digest configured. The game container must never
+run Gateway migrations.
