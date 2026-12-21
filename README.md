@@ -23,7 +23,9 @@ game logic. Use [the AI implementation brief](docs/AI_NEW_GAME_BRIEF.md) when
 starting a game with a coding agent. For Gateway-hosted default artwork, see
 [Game assets](docs/GAME_ASSETS.md). For authoritative gold, inventory, rewards,
 and progression, read [Authoritative player progress](docs/AUTHORITATIVE_PROGRESS.md)
-before implementing save or economy endpoints.
+before implementing save or economy endpoints. For shared fantasy and
+real-world-inspired character-name suggestions, see
+[Shared name generation](docs/NAME_GENERATION.md).
 
 The starter serves a validated example asset library at
 `GET /.well-known/gateway-assets` in both standalone and Gateway modes. Replace

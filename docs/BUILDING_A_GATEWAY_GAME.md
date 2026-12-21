@@ -30,6 +30,7 @@ Gateway owns:
 
 - guest and account sessions;
 - profiles and display names;
+- shared, stateless name-generation profiles;
 - the application catalog and access policy;
 - lobby creation, QR invitations, membership, roles, ownership, and launch;
 - signing short-lived game launch tokens;
@@ -45,6 +46,13 @@ The game owns:
 
 Do not rebuild Gateway lobby or QR behavior inside a game. Do not let browser
 JSON choose a subject, lobby ID, role, host permission, or result.
+
+Gateway also exposes a compiled-in name generator at
+`/api/gateway/v1/names/generate`. Games can discover its available profiles at
+`/api/gateway/v1/name-profiles`; see [Shared name generation](NAME_GENERATION.md)
+for the request contract, browser example, deterministic seeds, and standalone
+development behavior. Keep these calls in the Gateway namespace rather than
+adding a duplicate generator to the game API.
 
 ## Mandatory persistent data policy
 
