@@ -26,18 +26,19 @@ Read these files completely before changing code:
 2. [`GAME_INTEGRATION.md`](GAME_INTEGRATION.md)
 3. [`AUTHORITATIVE_PROGRESS.md`](AUTHORITATIVE_PROGRESS.md)
 4. [`GAME_ASSETS.md`](GAME_ASSETS.md)
-5. [`../README.md`](../README.md)
-6. [`../gateway/manifest.go`](../gateway/manifest.go)
-7. [`../gateway/token.go`](../gateway/token.go)
-8. [`../gateway/managed_save.go`](../gateway/managed_save.go)
-9. [`../gateway/asset_library.go`](../gateway/asset_library.go)
-10. [`../asset_library.go`](../asset_library.go)
-11. [`../server.go`](../server.go)
-12. [`../server_test.go`](../server_test.go)
-13. [`../web/app.js`](../web/app.js)
-14. [`../Dockerfile`](../Dockerfile)
-15. [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
-16. [`../.github/workflows/container.yml`](../.github/workflows/container.yml)
+5. [`APP_CHROME.md`](APP_CHROME.md)
+6. [`../README.md`](../README.md)
+7. [`../gateway/manifest.go`](../gateway/manifest.go)
+8. [`../gateway/token.go`](../gateway/token.go)
+9. [`../gateway/managed_save.go`](../gateway/managed_save.go)
+10. [`../gateway/asset_library.go`](../gateway/asset_library.go)
+11. [`../asset_library.go`](../asset_library.go)
+12. [`../server.go`](../server.go)
+13. [`../server_test.go`](../server_test.go)
+14. [`../web/app.js`](../web/app.js)
+15. [`../Dockerfile`](../Dockerfile)
+16. [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+17. [`../.github/workflows/container.yml`](../.github/workflows/container.yml)
 
 Treat the Go contract implementation and its tests as authoritative when prose
 is ambiguous. Report any conflict before implementing around it.
@@ -59,6 +60,11 @@ This policy supersedes any older game-owned persistence guidance.
 ## Required work
 
 - Replace all starter identity, module, route, port, cookie, and manifest values.
+- Implement the standard three-column Gateway application bar. Keep the left
+  menu game-specific, show application name/status in the center, and use the
+  optional app-chrome contract for the registered user and avatar on the right.
+- Accept valid UUID hexadecimal characters case-insensitively and normalize
+  app-chrome and profile-picture IDs before comparing them.
 - Preserve full launch-token verification and bounded replay prevention.
 - Preserve one-time launch exchange into a secure HTTP-only game cookie.
 - Preserve standalone mode as an explicit, disabled-by-default development bypass.

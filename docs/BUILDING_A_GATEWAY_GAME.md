@@ -358,6 +358,27 @@ All authenticated game API responses should use `Cache-Control: no-store`.
 Fingerprint static asset filenames or make HTML, JavaScript, and CSS revalidate
 so a deployment cannot leave one player running an old client.
 
+## 6a. Add the standard application bar
+
+Every browser application should use the standard three-column bar: a
+game-owned menu on the left, application name and meaningful current status in
+the center, and the verified player identity on the right. In Gateway mode,
+the right control uses `GET /api/gateway/v1/app-chrome` for optional account
+presentation, the selected profile picture, stable navigation links, and the
+profile-picture picker.
+
+Account metadata is presentation-only. Never replace the display name,
+subject, role, lobby, host permission, or authorization established by the
+verified game session. Guests and standalone sessions do not call account-only
+avatar endpoints.
+
+Gateway emits lowercase UUIDs, but UUID hexadecimal text is case-insensitive.
+Clients must accept valid lowercase, uppercase, and mixed-case UUIDs and
+normalize accepted values before storage and equality checks. Reject malformed
+UUIDs, not valid identifiers with different letter casing. See [Standard
+Gateway application bar](APP_CHROME.md) for the complete bootstrap, picker,
+logout, failure, security, accessibility, and test contract.
+
 ## 7. Implement authoritative multiplayer behavior
 
 The browser is a view and input device. The server decides whether every move
@@ -525,6 +546,11 @@ A new game is ready for a first deployment only when all of these are true:
 - [ ] Launch tokens are fully verified and one-use.
 - [ ] The browser exchanges the fragment token for an HTTP-only game cookie
       and removes the fragment.
+- [ ] The standard application bar preserves verified identity, renders the
+      selected Gateway avatar for durable accounts, and keeps its menu
+      application-specific.
+- [ ] App-chrome and profile-picture UUID validation accepts valid hexadecimal
+      letter casing and normalizes IDs before comparisons.
 - [ ] Server-side sessions retain signed subject, lobby, role, display name,
       and host permission.
 - [ ] Player, display, and host permissions are enforced by the server.
