@@ -77,6 +77,10 @@ This policy supersedes any older game-owned persistence guidance.
   currency, inventory, rewards, unlocks, and progression. Derive the account
   UUID only from the verified server session and use durable operation receipts
   plus compare-and-swap revisions.
+- If the game offers save reset, make it available after verified sign-in
+  even when progress cannot load. Require exact Gateway username confirmation
+  and reject stale writes using the original save generation. Follow
+  [Recovering an unreadable save](AUTHORITATIVE_PROGRESS.md#recovering-an-unreadable-save).
 - Keep the non-root container and intentional GHCR publication workflow.
 - Document Caddy routing, Unraid parameters, manifest registration, and updates.
 - Replace the starter asset placeholder with a committed/embedded standalone

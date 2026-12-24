@@ -136,6 +136,25 @@ formats. Unknown newer formats are a hard compatibility error, never an empty
 save. Gateway permits 32 protected slots per account/application and 256 KiB
 of JSON per slot. Keep snapshots and receipt histories bounded.
 
+## Recovering an unreadable save
+
+Gateway schema level 25 adds a backend-only reset for all managed slots in one account/application scope. Deploy Gateway with migration 0025 before enabling this feature. Wire the menu after the game verifies the registered player session, before loading progress, and keep it available on the load-error screen.
+
+Use the same private application credential as managed slot requests:
+
+```text
+GET    /api/gateway/v1/managed-game-saves/<application>/<account-uuid>
+DELETE /api/gateway/v1/managed-game-saves/<application>/<account-uuid>
+```
+
+The account GET returns the trusted `username` and current `generation` without reading save data. Derive the account UUID from the verified game session and the application from backend configuration. Require a registered player, enforce the game's same-origin mutation checks, and keep the credential on the backend.
+
+Warn that the action permanently deletes the player's server-side saves for this game and that the player cannot recover them. Require the exact Gateway username. Send DELETE as JSON with `username` (the typed confirmation) and `resetToken` (a unique token for that action, 16–128 ASCII letters, digits, underscores, or hyphens). Gateway verifies the username and deletes by storage key, so a broken payload can still be removed. Success returns `generation` and `deletedSlots`. Reuse the same token if the response is lost. A replay returns `alreadyReset: true` and leaves newer saves intact. Show success after Gateway confirms the reset. Clear stale client state and let the player explicitly start fresh.
+
+An omitted generation in a slot response means zero. After reset, every managed PUT, including creation, must send `expectedGeneration` alongside the usual revision rules. Bind the generation to the original profile state, battle, or action. On HTTP 409 with `generation_conflict`, discard the stale operation and reload. Reusing it with the new generation would restore stale progress. When starting fresh with no slot, read the current generation from the account GET and use it when creating the slot.
+
+The starter's included client illustrates the slot API. Games adding reset must extend the client to handle the account endpoints and generation fields before enabling the menu. Test recovery with an unreadable save, wrong-username rejection, stale battle and tab writes, retry after a lost response, and account/application isolation.
+
 ## Go client
 
 The starter includes `gateway.ManagedSaveClient`:

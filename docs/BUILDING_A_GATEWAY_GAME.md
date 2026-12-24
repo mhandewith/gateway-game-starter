@@ -570,6 +570,9 @@ A new game is ready for a first deployment only when all of these are true:
       are computed by the backend and stored through protected managed saves.
 - [ ] Durable mutations use CAS and idempotent operation receipts; guests,
       displays, and browser-supplied owners or balances cannot mutate them.
+- [ ] Where save reset is offered, an unreadable save can be deleted after
+      username confirmation and old battles cannot write into the new generation.
+      See [Recovering an unreadable save](AUTHORITATIVE_PROGRESS.md#recovering-an-unreadable-save).
 - [ ] Required durable data is stored through Gateway persistence APIs; no separate production store exists.
 - [ ] Tests cover the complete Gateway-to-game launch and at least one game
       completion.
