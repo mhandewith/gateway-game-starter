@@ -88,10 +88,42 @@ Tests must cover lowercase, uppercase, mixed-case, and malformed values.
 
 ## Avatar rendering and picker
 
-Use `account.avatarUrl` for the current circular avatar. Use
-`object-fit: cover`, an empty image `alt` when the surrounding button supplies the
-accessible name, and the verified display-name initial when the URL is absent
-or the image fails.
+Gateway exposes two different avatar sources. They are not interchangeable:
+
+- `account.avatarUrl` is present only when the account has selected an uploaded
+  cloud `profile-picture` object.
+- `account.avatarId` is the built-in symbolic avatar selected on the Gateway
+  profile (`star`, `moon`, or `sun`). It is an identifier, not an image URL.
+
+Render them in this precedence order:
+
+1. A valid `account.avatarUrl`, after the image has loaded successfully.
+2. A recognized built-in `account.avatarId` rendered locally as a symbol or
+   bundled game asset (`star` as `★`, `moon` as `☾`, and `sun` as `☀`).
+3. The first character of the verified game-session display name.
+
+Never put `avatarId` into an image `src`, construct an undocumented Gateway URL
+from it, or accept arbitrary markup from it. Treat it as an allowlisted enum;
+an unknown value falls through to the verified display-name initial.
+
+Use `object-fit: cover` and an empty image `alt` when the surrounding button
+supplies the accessible name. Keep the built-in/initial fallback visible until
+the uploaded image fires `load`. On `error`, hide and clear the failed image and
+restore the fallback. Reset the failed-image state whenever `avatarUrl` changes
+so selecting a new picture can recover without a page reload. Do not expose a
+broken-image icon while the request is loading or after it fails.
+
+A minimal built-in mapping is:
+
+```js
+const BUILTIN_AVATARS = Object.freeze({ star: '★', moon: '☾', sun: '☀' });
+
+function avatarFallback(account, verifiedDisplayName) {
+  return BUILTIN_AVATARS[account?.avatarId]
+    ?? Array.from(verifiedDisplayName.trim())[0]?.toUpperCase()
+    ?? 'P';
+}
+```
 
 Load choices lazily when the account popover first opens by requesting
 `links.profilePictures` with same-origin credentials and no-store caching.
@@ -139,7 +171,8 @@ focus restoration, 44-by-44-pixel minimum touch targets, safe-area padding,
 and a polite status live region that changes only for meaningful status
 updates. Only one game menu or account popover should be open at a time.
 
-Before completion, verify registered, guest, and standalone modes; selected,
-cleared, broken, and unavailable avatars; uppercase and mixed-case UUIDs;
-selection and clearing failures; mobile sizing; return without logout; and the
-exact application-session-before-account-session sign-out order.
+Before completion, verify registered, guest, and standalone modes; all three
+built-in avatar IDs; unknown built-in IDs; uploaded, cleared, loading, broken,
+changed, and unavailable avatar URLs; uppercase and mixed-case UUIDs; selection
+and clearing failures; mobile sizing; return without logout; and the exact
+application-session-before-account-session sign-out order.

@@ -367,6 +367,14 @@ the right control uses `GET /api/gateway/v1/app-chrome` for optional account
 presentation, the selected profile picture, stable navigation links, and the
 profile-picture picker.
 
+`avatarUrl` and `avatarId` represent different sources. An uploaded profile
+picture supplies `avatarUrl`; the built-in Gateway choice supplies the symbolic
+`avatarId` (`star`, `moon`, or `sun`). Prefer a successfully loaded URL, then a
+locally rendered allowlisted built-in symbol, then the verified display-name
+initial. Keep the fallback visible while the image loads and restore it on an
+image error. See [Standard Gateway application bar](APP_CHROME.md) for the
+required state transitions and test cases.
+
 Account metadata is presentation-only. Never replace the display name,
 subject, role, lobby, host permission, or authorization established by the
 verified game session. Guests and standalone sessions do not call account-only
@@ -378,6 +386,27 @@ normalize accepted values before storage and equality checks. Reject malformed
 UUIDs, not valid identifiers with different letter casing. See [Standard
 Gateway application bar](APP_CHROME.md) for the complete bootstrap, picker,
 logout, failure, security, accessibility, and test contract.
+
+## 6b. Default to fullscreen gameplay
+
+Unless the project specifies a different presentation, make active gameplay
+fill the available viewport in portrait and landscape. Use
+`width=device-width, initial-scale=1, viewport-fit=cover`, size the game shell
+with `100dvh` and a `100vh` fallback, and use safe-area insets for menus, HUD,
+and touch controls. Keep the play surface free of page scrolling while allowing
+menus and dialogs to scroll when needed.
+
+Request browser fullscreen on the game shell that contains the play surface and
+its controls, or on the document root. Call `requestFullscreen()` directly from
+the player's local Start or Play click or tap, before awaiting a network request.
+For players whose match starts remotely, provide a Fullscreen control they can
+activate locally. Provide a menu control to enter and exit fullscreen. If the API
+is unavailable or the request is refused, continue in the full-viewport layout.
+
+Resize the play surface on viewport and fullscreen changes, including phone
+rotation. Preserve the active session, game state, and input mapping. Verify
+Start, exit, and rotation on Android Chrome, and check that play still works
+when fullscreen is unavailable or refused.
 
 ## 7. Implement authoritative multiplayer behavior
 
@@ -547,10 +576,14 @@ A new game is ready for a first deployment only when all of these are true:
 - [ ] The browser exchanges the fragment token for an HTTP-only game cookie
       and removes the fragment.
 - [ ] The standard application bar preserves verified identity, renders the
-      selected Gateway avatar for durable accounts, and keeps its menu
+      selected uploaded or built-in Gateway avatar for durable accounts,
+      falls back cleanly while images load or fail, and keeps its menu
       application-specific.
 - [ ] App-chrome and profile-picture UUID validation accepts valid hexadecimal
       letter casing and normalizes IDs before comparisons.
+- [ ] Unless the project specifies otherwise, gameplay fills the viewport,
+      the local Start or Play gesture requests supported fullscreen, and play
+      continues through rotation, fullscreen exit, and unsupported fullscreen.
 - [ ] Server-side sessions retain signed subject, lobby, role, display name,
       and host permission.
 - [ ] Player, display, and host permissions are enforced by the server.

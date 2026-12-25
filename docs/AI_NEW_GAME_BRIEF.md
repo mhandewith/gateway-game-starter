@@ -60,9 +60,16 @@ This policy supersedes any older game-owned persistence guidance.
 ## Required work
 
 - Replace all starter identity, module, route, port, cookie, and manifest values.
+- Use [fullscreen gameplay by default](BUILDING_A_GATEWAY_GAME.md#6b-default-to-fullscreen-gameplay)
+  unless the project specifies otherwise. Fill the viewport and request browser
+  fullscreen directly from the local Start or Play gesture when supported.
+  Keep play available in the full-viewport layout if the request fails.
 - Implement the standard three-column Gateway application bar. Keep the left
   menu game-specific, show application name/status in the center, and use the
   optional app-chrome contract for the registered user and avatar on the right.
+- Render an uploaded `avatarUrl` only after it loads, otherwise render the
+  allowlisted built-in `avatarId` (`star`, `moon`, or `sun`) and finally the
+  verified display-name initial. Restore the fallback if an image fails.
 - Accept valid UUID hexadecimal characters case-insensitively and normalize
   app-chrome and profile-picture IDs before comparing them.
 - Preserve full launch-token verification and bounded replay prevention.
