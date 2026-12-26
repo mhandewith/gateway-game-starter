@@ -29,7 +29,9 @@ before implementing save or economy endpoints. For shared fantasy and
 real-world-inspired character-name suggestions, see
 [Shared name generation](docs/NAME_GENERATION.md). Every browser game should
 also follow the [standard Gateway application bar](docs/APP_CHROME.md),
-including its case-insensitive UUID validation and avatar-picker contract.
+including its case-insensitive UUID validation and avatar-picker contract. The
+working app bar in `web/gateway-app-bar.js` is already wired into the starter
+UI; preserve it as you build the game.
 
 The starter serves a validated example asset library at
 `GET /.well-known/gateway-assets` in both standalone and Gateway modes. Replace

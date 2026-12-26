@@ -369,13 +369,12 @@ the right control uses `GET /api/gateway/v1/app-chrome` for optional account
 presentation, the selected profile picture, stable navigation links, and the
 profile-picture picker.
 
-`avatarUrl` and `avatarId` represent different sources. An uploaded profile
-picture supplies `avatarUrl`; the built-in Gateway choice supplies the symbolic
-`avatarId` (`star`, `moon`, or `sun`). Prefer a successfully loaded URL, then a
-locally rendered allowlisted built-in symbol, then the verified display-name
-initial. Keep the fallback visible while the image loads and restore it on an
-image error. See [Standard Gateway application bar](APP_CHROME.md) for the
-required state transitions and test cases.
+Use a successfully loaded uploaded `avatarUrl` or the verified display-name
+initial. Ignore legacy symbolic `avatarId` values for the avatar fallback.
+The picture-list endpoint returns object summaries with integer `imageCount`,
+not an `images` array. Use the tested `web/profile-pictures.js` helper and
+[Standard Gateway application bar](APP_CHROME.md) for validation, loading,
+selection and clearing.
 
 Account metadata is presentation-only. Never replace the display name,
 subject, role, lobby, host permission, or authorization established by the
@@ -587,7 +586,7 @@ A new game is ready for a first deployment only when all of these are true:
 - [ ] The browser exchanges the fragment token for an HTTP-only game cookie
       and removes the fragment.
 - [ ] The standard application bar preserves verified identity, renders the
-      selected uploaded or built-in Gateway avatar for durable accounts,
+      selected uploaded Gateway avatar (or display-name initial) for durable accounts,
       falls back cleanly while images load or fail, and keeps its menu
       application-specific.
 - [ ] App-chrome and profile-picture UUID validation accepts valid hexadecimal

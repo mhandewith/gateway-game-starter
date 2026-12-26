@@ -5,8 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Gateway Game Starter</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="app-bar.css">
 </head>
 <body>
+  <div class="gateway-app-bar-host" id="app-bar">
+    <nav id="game-menu" class="starter-game-menu" hidden>
+      <button type="button" class="app-bar-action" id="return-to-gateway">Return to Gateway</button>
+    </nav>
+  </div>
   <main>
     <p class="eyebrow">GATEWAY GAME STARTER</p>
     <h1>Launch accepted</h1>
@@ -21,6 +27,6 @@
     </dl>
     <p class="next">Replace this page and the starter snapshot with your authoritative game.</p>
   </main>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

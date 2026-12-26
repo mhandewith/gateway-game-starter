@@ -1,5 +1,10 @@
 # Standard Gateway application bar
 
+The starter includes the working `web/gateway-app-bar.js` component and
+`web/app-bar.css`, adapted from Sentinel Guild. Initialize it with the game
+container, name, game session endpoint, verified snapshot and menu callbacks
+as shown in `web/app.js`. Preserve this behavior when replacing the starter UI.
+
 Gateway-hosted browser applications use one persistent three-column bar:
 
 - a game-owned menu on the left;
@@ -92,58 +97,35 @@ Tests must cover lowercase, uppercase, mixed-case, and malformed values.
 
 ## Avatar rendering and picker
 
-Gateway exposes two different avatar sources. They are not interchangeable:
+Render a valid `account.avatarUrl` once the image loads. Otherwise use the
+uppercase first grapheme of the verified game-session display name, including
+for guests. Legacy `account.avatarId` (star, moon, sun) is presentation metadata,
+not an image URL or a choice for guests; ignore it for the game avatar fallback.
 
-- `account.avatarUrl` is present only when the account has selected an uploaded
-  cloud `profile-picture` object.
-- `account.avatarId` is the built-in symbolic avatar selected on the Gateway
-  profile (`star`, `moon`, or `sun`). It is an identifier, not an image URL.
+Keep the initial visible during loading and restore it on image error. Use
+`object-fit: cover` and an empty image alt when the button has an accessible
+name. Never replace the verified session identity with account metadata.
 
-Render them in this precedence order:
-
-1. A valid `account.avatarUrl`, after the image has loaded successfully.
-2. A recognized built-in `account.avatarId` rendered locally as a symbol or
-   bundled game asset (`star` as `★`, `moon` as `☾`, and `sun` as `☀`).
-3. The first character of the verified game-session display name.
-
-A guest has no account avatar selection: render the uppercase first character
-of the verified guest display name directly. Do not fetch app-chrome or account
-profile pictures for a guest or standalone player. The built-in avatar values
-above are legacy registered-account presentation metadata only and must never
-be used to classify identity or authorize persistence.
-
-Never put `avatarId` into an image `src`, construct an undocumented Gateway URL
-from it, or accept arbitrary markup from it. Treat it as an allowlisted enum;
-an unknown value falls through to the verified display-name initial.
-
-Use `object-fit: cover` and an empty image `alt` when the surrounding button
-supplies the accessible name. Keep the built-in/initial fallback visible until
-the uploaded image fires `load`. On `error`, hide and clear the failed image and
-restore the fallback. Reset the failed-image state whenever `avatarUrl` changes
-so selecting a new picture can recover without a page reload. Do not expose a
-broken-image icon while the request is loading or after it fails.
-
-A minimal built-in mapping is:
-
-```js
-const BUILTIN_AVATARS = Object.freeze({ star: '★', moon: '☾', sun: '☀' });
-
-function avatarFallback(account, verifiedDisplayName) {
-  return BUILTIN_AVATARS[account?.avatarId]
-    ?? Array.from(verifiedDisplayName.trim())[0]?.toUpperCase()
-    ?? 'P';
-}
-```
-
-Load choices lazily when the account popover first opens by requesting
+Load choices lazily when the registered account popover opens, or immediately
+after account bootstrap completes if the popover is already open. Request
 `links.profilePictures` with same-origin credentials and no-store caching.
-Keep valid objects of type `profile-picture` with at least one image. Sort
-newest first and keep only the newest object for repeated case-insensitive,
-trimmed names. Render frame zero at:
+The Gateway list response is an object of the form:
 
-```text
-/api/gateway/v1/objects/<normalized-object-id>/images/0
+```json
+{"objects":[{"id":"71dc7b8d-389f-45ea-b1f7-47f9548c5313","type":"profile-picture","name":"Hero","imageCount":1,"revision":4,"updatedAt":"2026-01-01T00:00:00Z"}]}
 ```
+
+These entries are **summaries**: check integer `imageCount > 0`, not an
+`images` array (which belongs to individual object detail responses).
+Validate UUIDs, names and timestamps. Normalize UUIDs to lowercase, sort
+newest first, and retain only the newest picture per case-insensitive trimmed
+name. Render frame zero at
+`/api/gateway/v1/objects/<normalized-object-id>/images/0`, appending
+`?v=<revision>` when the revision is available.
+
+Use the shared `web/profile-pictures.js` decoder and URL helper rather than
+reimplementing these rules. Show a retry action for failed requests and a clear
+empty state if no choices exist.
 
 Select a picture with:
 
@@ -181,8 +163,7 @@ focus restoration, 44-by-44-pixel minimum touch targets, safe-area padding,
 and a polite status live region that changes only for meaningful status
 updates. Only one game menu or account popover should be open at a time.
 
-Before completion, verify registered, guest, and standalone modes; all three
-built-in avatar IDs; unknown built-in IDs; uploaded, cleared, loading, broken,
+Before completion, verify registered, guest, and standalone modes; legacy avatar IDs ignored in the initial fallback; uploaded, cleared, loading, broken,
 changed, and unavailable avatar URLs; uppercase and mixed-case UUIDs; selection
 and clearing failures; mobile sizing; return without logout; and the exact
 application-session-before-account-session sign-out order.
