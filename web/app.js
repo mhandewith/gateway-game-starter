@@ -1,3 +1,4 @@
+import { installVersionNotice } from './version-monitor.js';
 import { createGatewayAppBar } from './gateway-app-bar.js';
 
 const apiBase = '/api/apps/example-game/v1';
@@ -22,7 +23,7 @@ document.addEventListener('click', event => {
 });
 
 async function request(path, options = {}) {
-  const response = await fetch(`${apiBase}/${path}`, options);
+  const response = await fetch(`${apiBase}/${path}`, { cache: 'no-store', ...options });
   if (!response.ok) {
     const error = new Error((await response.text()) || `Request failed (${response.status})`);
     error.status = response.status;
@@ -84,7 +85,13 @@ async function start() {
     }
   } catch (error) {
     status.textContent = `Launch this game from Gateway: ${error.message}`;
+    document.querySelector('#relaunch').hidden = false;
   }
 }
 
-start();
+void start().finally(() => installVersionNotice({
+  apiBase,
+  updateMessage: () => 'You may need to launch again from Gateway.',
+  // Replace with your game's action/save/animation guard when implementing gameplay.
+  canUpdate: () => true,
+}));

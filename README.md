@@ -156,3 +156,43 @@ use the immutable `sha-<full-commit>` tag rather than `latest`.
 only `GATEWAY_GAME_TOKEN_PUBLIC_KEY`. Never commit either key, a real `.env`,
 registry credentials, or player data. `GAME_STANDALONE` must remain `false` or
 unset in every shared or production environment.
+
+
+## Browser updates and cache busting
+
+The container workflow injects the Git revision using `GAME_VERSION`. The
+server fingerprints that revision plus embedded resources, so an updated
+JavaScript dependency or stylesheet also changes the frontend build ID.
+
+- `GET /api/apps/example-game/v1/version` returns
+  `{"version":"<git revision>","build":"<resource fingerprint>"}` with
+  `Cache-Control: no-store`. It needs no player session.
+- The HTML shell is never cached. All its scripts/styles use
+  `_build/<build>/...` paths, including relative module and CSS dependencies.
+  Current build-specific assets are immutable; legacy unversioned assets
+  revalidate. Requests for an obsolete build are not served new bytes.
+- The browser checks at startup, every 60 seconds while visible, and on
+  focus/resume. When a new build is detected, **Update now** navigates to
+  the game's own HTML URL with a new build query parameter. No origin-wide
+  cache clearing, service-worker changes, cookies or local storage deletion.
+- The game menu displays the running Git revision. Updates must wait for
+  pending gameplay actions, saves and animations. A container replacement
+  invalidates memory-only game sessions: return to Gateway for a fresh
+  launch token if necessary. Registered progress resumes from Gateway; guest
+  and standalone progress may be lost.
+- Keep Caddy forwarding the full application and API prefixes. Configure
+  Cloudflare to honor the origin headers (do not cache HTML or APIs with a
+  Cache Everything rule). If an earlier deployment is already cached, one
+  initial hard refresh or app-specific Cloudflare purge may be required.
+
+For diagnosis, compare the version endpoint through the published site with
+the same endpoint on the game container's host port. If the direct response
+still has the old Git revision, pull/recreate the Docker container; the
+browser cannot update an old running image. If the direct response is newer
+than the public response, investigate the proxy/CDN cache. For artwork served
+by Gateway's asset registry, continue to increment the independent asset
+library version and refresh its registration when artwork changes.
+
+For local container builds, pass `--build-arg GAME_VERSION=<git SHA>` to
+identify backend changes as well. The fingerprint also changes when
+embedded frontend resources change even without a supplied Git SHA.

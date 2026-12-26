@@ -38,6 +38,8 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          build-args: |
+            GAME_VERSION=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

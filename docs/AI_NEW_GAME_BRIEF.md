@@ -61,6 +61,18 @@ This policy supersedes any older game-owned persistence guidance.
 
 ## Required work
 
+- Preserve the build-version/cache-busting contract in
+  [Browser updates and cache busting](../README.md#browser-updates-and-cache-busting).
+  Retain `gateway/web_version.go`, the HTML build placeholders, the
+  versioned entry script and styles, and `web/version-monitor.js` with its
+  uncached version endpoint. The Docker workflow must inject `GAME_VERSION`.
+  Replace the starter's update guard with the game's actual action, save,
+  authentication and animation-in-flight checks; never refresh while an
+  action may still be committing. Keep updates scoped to the application.
+  Do not clear shared origin storage or replay one-time Gateway launch tokens.
+  Display the build revision in the settings/menu, and test updates and
+  expired-session recovery before release.
+
 - Replace all starter identity, module, route, port, cookie, and manifest values.
 - Use [fullscreen gameplay by default](BUILDING_A_GATEWAY_GAME.md#6b-default-to-fullscreen-gameplay)
   unless the project specifies otherwise. Fill the viewport and request browser

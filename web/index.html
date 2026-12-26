@@ -2,21 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="game-build" content="__GAME_BUILD__">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Gateway Game Starter</title>
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="app-bar.css">
+  <link rel="stylesheet" href="_build/__GAME_BUILD__/styles.css">
+  <link rel="stylesheet" href="_build/__GAME_BUILD__/app-bar.css">
+  <link rel="stylesheet" href="_build/__GAME_BUILD__/version-monitor.css">
 </head>
 <body>
   <div class="gateway-app-bar-host" id="app-bar">
     <nav id="game-menu" class="starter-game-menu" hidden>
       <button type="button" class="app-bar-action" id="return-to-gateway">Return to Gateway</button>
+      <p class="game-build-label">Build __GAME_REVISION__</p>
     </nav>
   </div>
   <main>
     <p class="eyebrow">GATEWAY GAME STARTER</p>
     <h1>Launch accepted</h1>
     <p id="status" aria-live="polite">Waiting for a Gateway launch token.</p>
+    <a id="relaunch" href="/" hidden>Return to Gateway to launch again</a>
     <dl id="identity" hidden>
       <div><dt>Display name</dt><dd id="display-name"></dd></div>
       <div><dt>Identity</dt><dd id="identity-kind"></dd></div>
@@ -27,6 +31,10 @@
     </dl>
     <p class="next">Replace this page and the starter snapshot with your authoritative game.</p>
   </main>
-  <script type="module" src="app.js"></script>
+  <aside id="game-update" class="game-update" aria-label="Game update" hidden>
+    <span id="game-update-message" role="status"></span>
+    <button id="game-update-button" type="button">Update now</button>
+  </aside>
+  <script type="module" src="_build/__GAME_BUILD__/app.js"></script>
 </body>
 </html>

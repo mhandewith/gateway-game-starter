@@ -8,12 +8,16 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/mhandewith/gateway-game-starter/gateway"
 )
+
+// buildVersion is injected by the container build workflow.
+var buildVersion = "dev"
 
 func main() {
 	standalone, err := strconv.ParseBool(defaultValue(os.Getenv("GAME_STANDALONE"), "false"))
@@ -96,10 +100,34 @@ func main() {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	log.Printf("Gateway game starter listening on %s (standalone=%t)", server.Addr, standalone)
+	log.Printf("Gateway game starter listening on %s (standalone=%t build=%s)", server.Addr, standalone, buildRevision())
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal("serve game")
 	}
+}
+
+func buildRevision() string {
+	if revision := strings.TrimSpace(buildVersion); revision != "" && revision != "dev" {
+		return revision
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && setting.Value != "" {
+				revision := setting.Value
+				if len(revision) > 12 {
+					revision = revision[:12]
+				}
+				return revision
+			}
+		}
+		if info.Main.Version != "" && info.Main.Version != "(devel)" {
+			return info.Main.Version
+		}
+	}
+	if strings.TrimSpace(buildVersion) == "" {
+		return "unknown"
+	}
+	return buildVersion
 }
 
 func defaultValue(value, fallback string) string {

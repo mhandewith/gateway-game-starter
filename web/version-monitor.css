@@ -1,0 +1,38 @@
+.game-build-label {
+  font-size: 0.72rem;
+  margin: 0.45rem 0.75rem;
+  overflow-wrap: anywhere;
+  opacity: 0.72;
+}
+.game-update[hidden] { display: none !important; }
+.game-update {
+  position: fixed;
+  z-index: 100;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: min(94vw, 440px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #c6d9b4;
+  border-radius: 14px;
+  background: #f5faee;
+  color: #233a22;
+  font: 600 0.83rem/1.35 system-ui, sans-serif;
+  box-shadow: 0 5px 18px #16251340;
+}
+.game-update button {
+  flex: none;
+  font: inherit;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: #386b39;
+  color: white;
+  cursor: pointer;
+}
+.game-update button:disabled { opacity: 0.6; cursor: wait; }

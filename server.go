@@ -70,7 +70,7 @@ type service struct {
 	sessions     map[string]identity
 	managedSaves *gateway.ManagedSaveClient
 	assetLibrary *gateway.AssetLibrary
-	web          http.Handler
+	web          *gateway.VersionedWeb
 }
 
 type snapshot struct {
@@ -112,6 +112,10 @@ func newService(publicKey ed25519.PublicKey, config serviceConfig) (*service, er
 	if err != nil {
 		return nil, err
 	}
+	web, err := gateway.NewVersionedWeb(root, webFiles, buildRevision())
+	if err != nil {
+		return nil, err
+	}
 	return &service{
 		verifier: verifier, now: time.Now, standalone: config.standalone, secureCookie: config.secureCookie,
 		maxLobbies: config.maxLobbies, maxSessions: config.maxSessions,
@@ -119,7 +123,7 @@ func newService(publicKey ed25519.PublicKey, config serviceConfig) (*service, er
 		lobbies: map[string]*lobbyEntry{}, sessions: map[string]identity{},
 		managedSaves: config.managedSaves,
 		assetLibrary: config.assetLibrary,
-		web:          http.FileServer(http.FS(root)),
+		web:          web,
 	}, nil
 }
 
@@ -131,6 +135,7 @@ func (s *service) handler() http.Handler {
 		_, _ = w.Write([]byte("ready\n"))
 	})
 	mux.Handle("GET "+gateway.AssetSourcePath, s.assetLibrary)
+	mux.HandleFunc("GET "+gameAPIBase+"/version", s.web.Version)
 	mux.HandleFunc("POST "+gameAPIBase+"/session", s.handshake)
 	mux.HandleFunc("DELETE "+gameAPIBase+"/session", s.deleteSession)
 	if s.standalone {
