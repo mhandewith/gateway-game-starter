@@ -15,10 +15,18 @@ const testAccountID = "9f77d318-2f49-42eb-b38d-bcdd1ca83e94"
 const testManagedKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 func TestAccountIDFromSubject(t *testing.T) {
-	if got, ok := AccountIDFromSubject("account:" + testAccountID); !ok || got != testAccountID {
-		t.Fatalf("account subject = %q, %t", got, ok)
+	for _, raw := range []string{testAccountID, strings.ToUpper(testAccountID), "9F77d318-2F49-42eb-B38d-bcdd1ca83e94"} {
+		if got, ok := AccountIDFromSubject("account:" + raw); !ok || got != testAccountID {
+			t.Fatalf("account subject = %q, %t", got, ok)
+		}
 	}
-	for _, subject := range []string{"guest:browser", "standalone:one", testAccountID, "account:00000000-0000-0000-0000-000000000000", "account:BAD"} {
+	for _, subject := range []string{
+		"guest:browser", "standalone:one", testAccountID,
+		"account:00000000-0000-0000-0000-000000000000", "account:BAD",
+		"account:" + strings.ReplaceAll(testAccountID, "-", ""),
+		"account:{" + testAccountID + "}", "account:urn:uuid:" + testAccountID,
+		"account: " + testAccountID,
+	} {
 		if _, ok := AccountIDFromSubject(subject); ok {
 			t.Fatalf("accepted %q", subject)
 		}

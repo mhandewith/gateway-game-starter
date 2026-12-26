@@ -82,7 +82,8 @@ func NewManagedSaveClient(baseURL, application, credential string, client *http.
 	}, nil
 }
 
-// AccountIDFromSubject accepts only canonical registered-account subjects.
+// AccountIDFromSubject accepts hyphenated registered-account UUIDs regardless
+// of hexadecimal letter casing and returns the canonical lowercase owner.
 // Guest, standalone and malformed subjects can never own protected saves.
 func AccountIDFromSubject(subject string) (string, bool) {
 	raw, ok := strings.CutPrefix(subject, "account:")
@@ -90,10 +91,10 @@ func AccountIDFromSubject(subject string) (string, bool) {
 		return "", false
 	}
 	id, err := uuid.Parse(raw)
-	if err != nil || id == uuid.Nil || raw != id.String() {
+	if err != nil || id == uuid.Nil || !strings.EqualFold(raw, id.String()) {
 		return "", false
 	}
-	return raw, true
+	return id.String(), true
 }
 
 func (c *ManagedSaveClient) Load(ctx context.Context, accountID, slot string) (ManagedSave, error) {

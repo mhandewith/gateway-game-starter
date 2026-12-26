@@ -14,7 +14,10 @@ snapshot. The browser is only a view and input device.
 
 - Derive the player from the verified launch-token subject retained in the
   server-side game session. `gateway.AccountIDFromSubject` accepts only a
-  canonical `account:<uuid>` subject.
+  hyphenated `account:<uuid>` subject. Accept valid uppercase, lowercase and
+  mixed-case UUID text (Gateway can return SQL Server UUIDs with uppercase
+  hexadecimal digits), normalize the verified UUID to lowercase, and reject
+  malformed or zero UUIDs. Do not alter the token before signature verification.
 - Never accept an account UUID, save owner, gold balance, inventory, reward
   amount, score, or complete next save from browser JSON.
 - Browser requests contain commands such as `claimBattleReward` or
@@ -257,6 +260,8 @@ Gateway.
 
 Test at least:
 
+- uppercase, lowercase and mixed-case account UUIDs resolve to one protected
+  save owner and one game-session identity;
 - account subjects succeed while guest/display/standalone identities cannot
   mutate durable progress;
 - missing, partial, invalid managed-save configuration fails Gateway startup,
