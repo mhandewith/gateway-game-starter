@@ -66,12 +66,13 @@ This policy supersedes any older game-owned persistence guidance.
   unless the project specifies otherwise. Fill the viewport and request browser
   fullscreen directly from the local Start or Play gesture when supported.
   Keep play available in the full-viewport layout if the request fails.
-- Implement the standard three-column Gateway application bar. Keep the left
+- Use the existing tested `web/gateway-app-bar.js` component and stylesheet. Keep the left
   menu game-specific, show application name/status in the center, and use the
   optional app-chrome contract for the registered user and avatar on the right.
 - Render an uploaded `avatarUrl` only after it loads, otherwise render the
-  allowlisted built-in `avatarId` (`star`, `moon`, or `sun`) and finally the
-  verified display-name initial. Restore the fallback if an image fails.
+  verified display-name initial. Ignore legacy symbolic avatar IDs. Restore
+  the initial if an image fails. Preserve the shared `web/profile-pictures.js`
+  summary decoder: the list uses integer `imageCount`, not an `images` array.
 - Accept valid UUID hexadecimal characters case-insensitively and normalize
   app-chrome and profile-picture IDs before comparing them.
 - Preserve full launch-token verification and bounded replay prevention.

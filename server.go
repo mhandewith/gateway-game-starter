@@ -132,6 +132,7 @@ func (s *service) handler() http.Handler {
 	})
 	mux.Handle("GET "+gateway.AssetSourcePath, s.assetLibrary)
 	mux.HandleFunc("POST "+gameAPIBase+"/session", s.handshake)
+	mux.HandleFunc("DELETE "+gameAPIBase+"/session", s.deleteSession)
 	if s.standalone {
 		mux.HandleFunc("POST "+gameAPIBase+"/standalone-session", s.standaloneSession)
 		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -252,6 +253,36 @@ func (s *service) establishSession(w http.ResponseWriter, principal identity) {
 		Secure: s.secureCookie, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	})
 	writeJSON(w, http.StatusCreated, response)
+}
+
+func (s *service) deleteSession(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		http.Error(w, "cross-origin request", http.StatusForbidden)
+		return
+	}
+	if cookie, err := r.Cookie(s.cookieName()); err == nil {
+		s.mu.Lock()
+		delete(s.sessions, cookie.Value)
+		s.mu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookieName(), Value: "", Path: "/", MaxAge: -1, Expires: time.Unix(0, 0),
+		Secure: s.secureCookie, HttpOnly: true, SameSite: http.SameSiteStrictMode,
+	})
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return false
+	}
+	return strings.EqualFold(parsed.Host, r.Host)
 }
 
 func (s *service) state(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,25 @@
+import { createGatewayAppBar } from './gateway-app-bar.js';
+
 const apiBase = '/api/apps/example-game/v1';
 const status = document.querySelector('#status');
 const identity = document.querySelector('#identity');
+const menu = document.querySelector('#game-menu');
+let appBar;
+function toggleMenu(open) {
+  menu.hidden = !open;
+  appBar.setMenuOpen(open);
+  if (open) menu.querySelector('button').focus();
+}
+document.querySelector('#return-to-gateway').addEventListener('click', () => appBar.returnToGateway());
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !menu.hidden) {
+    toggleMenu(false);
+    appBar.menuButton.focus();
+  }
+});
+document.addEventListener('click', event => {
+  if (!menu.hidden && !menu.contains(event.target) && !appBar.menuButton.contains(event.target)) toggleMenu(false);
+});
 
 async function request(path, options = {}) {
   const response = await fetch(`${apiBase}/${path}`, options);
@@ -33,6 +52,19 @@ function render(snapshot) {
   document.querySelector('#host').textContent = snapshot.host ? 'Yes' : 'No';
   document.querySelector('#revision').textContent = String(snapshot.revision);
   identity.hidden = false;
+  appBar = createGatewayAppBar({
+    container: document.querySelector('#app-bar'),
+    applicationName: document.title,
+    sessionUrl: `${apiBase}/session`,
+    mode: snapshot.identityKind === 'standalone' ? 'standalone' : snapshot.role === 'display' ? 'display' : 'gateway',
+    displayName: snapshot.displayName,
+    durable: snapshot.accountBootstrap,
+    isGuest: snapshot.identityKind === 'guest',
+    statusText: snapshot.role === 'display' ? 'Read-only display' : 'Ready',
+    onMenuClick: () => { appBar.closePopover(false); toggleMenu(menu.hidden); },
+    onPopoverOpen: () => toggleMenu(false),
+  });
+  void appBar.bootstrapAccount();
 }
 
 async function start() {

@@ -361,3 +361,46 @@ func TestGatewayServiceRequiresManagedSaves(t *testing.T) {
 		t.Fatalf("Gateway mode must reject a missing managed-save client, got %v", err)
 	}
 }
+
+func TestDeleteGameSession(t *testing.T) {
+	service, issuer, now := testService(t, true)
+	token, err := issuer.IssueLobbyWithIdentity("guest:player", gameSlug, "lobby-one", "player", "Riley", false, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := service.handler()
+	cookie, _, status := exchange(t, handler, token)
+	if status != http.StatusCreated || cookie == nil {
+		t.Fatalf("exchange status=%d", status)
+	}
+	request := httptest.NewRequest(http.MethodDelete, "https://games.example"+gameAPIBase+"/session", nil)
+	request.AddCookie(cookie)
+	request.Header.Set("Origin", "https://other.example")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin delete status=%d", response.Code)
+	}
+	request.Header.Set("Origin", "https://games.example")
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("delete status=%d", response.Code)
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != cookie.Name || cookies[0].MaxAge >= 0 || !cookies[0].Secure || !cookies[0].HttpOnly {
+		t.Fatalf("expired cookie=%#v", cookies)
+	}
+	state := httptest.NewRequest(http.MethodGet, gameAPIBase+"/state", nil)
+	state.AddCookie(cookie)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, state)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked session status=%d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent {
+		t.Fatalf("repeated delete status=%d", response.Code)
+	}
+}

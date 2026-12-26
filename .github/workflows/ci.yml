@@ -27,5 +27,11 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -race ./...
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Test app bar
+        run: node --test tests/*.test.mjs
       - name: Build container
         run: docker build -t gateway-game-starter:test .
