@@ -12,6 +12,8 @@ returns a revisioned authoritative placeholder state.
 - Ed25519 launch-token validation with bounded replay prevention;
 - secure production cookies and an explicit loopback development mode;
 - player/display/host identity retained only in server-side sessions;
+- explicit registered, guest, standalone and spectator identity/save-mode indicators;
+- required managed-save configuration in Gateway mode with backend-owned account authorization;
 - bounded session and lobby state with expiry cleanup;
 - embedded browser client, readiness endpoint, and graceful shutdown;
 - non-root multi-stage container and local Compose configuration;
@@ -69,6 +71,8 @@ Gateway Lobby owns all durable game data and stores it in its existing SQL datab
 - Use versioned save payloads, bounded sizes, revision/conflict checks and idempotent writes where appropriate. Validate game results server-side before persisting authoritative progression.
 - If a required persistence capability is missing, stop that integration work and request a Gateway change. Create a documented change request describing the use case, proposed API and data contract, authorization, SQL migration, retention/purge behavior, concurrency, and acceptance tests. Submit it to the Gateway repository or provide it to the maintainer for approval. Do not silently invent APIs, modify Gateway without approval, or ship a separate persistence fallback.
 - Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
+- Keep registered identity independent of save availability and avatar metadata. Use the verified session's canonical `account:<uuid>` subject and player role; guests use signed `guest-profile:` (or legacy `guest:`) subjects. Never infer guest status from a missing key, failed save, or missing account chrome.
+- Gateway mode requires both `GATEWAY_MANAGED_SAVE_BASE_URL` and `GATEWAY_MANAGED_SAVE_KEY` at startup; standalone requires neither. Use the shared `gateway.ConfigureManagedSaves` helper and provision the unique key through Gateway Admin → **Managed-save credentials**. A failed account load/write must show a save error and block unsaved durable changes, not create a guest or temporary account game.
 - Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
 
 This policy supersedes any older game-owned persistence guidance.
@@ -110,16 +114,32 @@ Generate a development signing key pair:
 go run ./cmd/game-keygen
 ```
 
-Give the private value only to a local Gateway instance. Copy `.env.example`
-to `.env`, set `GAME_STANDALONE=false`, place the public value there, and run:
+Give the private signing value only to a local Gateway instance. Copy
+`.env.example` to `.env`, set `GAME_STANDALONE=false`, and place the public
+signing value there. Then register the application in Gateway and, in its admin
+page, select the application under **Managed-save credentials** and click
+**Generate managed-save key**. Merge the generated slug/hash entry into the
+Gateway container's existing `GATEWAY_MANAGED_SAVE_KEY_HASHES` JSON object
+without removing other applications. Set the generated raw token as
+`GATEWAY_MANAGED_SAVE_KEY` and the private backend-reachable Gateway address as
+`GATEWAY_MANAGED_SAVE_BASE_URL` in the game's environment. Recreate Gateway
+with the updated environment before launching the game.
+
+The signing public key and managed-save credential are separate keys. Never
+reuse a managed-save credential across applications. Now run:
 
 ```powershell
 docker compose up -d --build --wait
 curl.exe --fail http://localhost:8088/health/ready
 ```
 
-In Gateway mode the application page requires a real launch token. In both
-modes it is intentionally served at `/apps/example-game/`, not `/`.
+In Gateway mode the application requires a real launch token and valid
+managed-save configuration. The starter snapshot exposes `identityKind`,
+`accountBootstrap`, and `saveMode` independently. Its `managed` mode means
+only that a registered player is eligible for configured managed saves; the
+placeholder does not store any game progress. Implement actual load, validation,
+CAS writes and error handling before shipping gameplay. In both modes it is
+intentionally served at `/apps/example-game/`, not `/`.
 
 ## Container publication
 

@@ -70,6 +70,8 @@ Gateway Lobby owns all durable game data and stores it in its existing SQL datab
 - Use versioned save payloads, bounded sizes, revision/conflict checks and idempotent writes where appropriate. Validate game results server-side before persisting authoritative progression.
 - If a required persistence capability is missing, stop that integration work and request a Gateway change. Create a documented change request describing the use case, proposed API and data contract, authorization, SQL migration, retention/purge behavior, concurrency, and acceptance tests. Submit it to the Gateway repository or provide it to the maintainer for approval. Do not silently invent APIs, modify Gateway without approval, or ship a separate persistence fallback.
 - Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
+- Keep registered identity independent of save availability and avatar metadata. Use the verified session's canonical `account:<uuid>` subject and player role; guests use signed `guest-profile:` (or legacy `guest:`) subjects. Never infer guest status from a missing key, failed save, or missing account chrome.
+- Gateway mode requires both `GATEWAY_MANAGED_SAVE_BASE_URL` and `GATEWAY_MANAGED_SAVE_KEY` at startup; standalone requires neither. Use the shared `gateway.ConfigureManagedSaves` helper and provision the unique key through Gateway Admin → **Managed-save credentials**. A failed account load/write must show a save error and block unsaved durable changes, not create a guest or temporary account game.
 - Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
 
 This policy supersedes any older game-owned persistence guidance.
@@ -377,8 +379,10 @@ required state transitions and test cases.
 
 Account metadata is presentation-only. Never replace the display name,
 subject, role, lobby, host permission, or authorization established by the
-verified game session. Guests and standalone sessions do not call account-only
-avatar endpoints.
+verified game session. Guests use the uppercase first character of their
+verified display name; there is no guest avatar selection. Guests and
+standalone sessions do not call account-only avatar endpoints. Missing profile
+metadata or a failed managed-save request must not turn an account into a guest.
 
 Gateway emits lowercase UUIDs, but UUID hexadecimal text is case-insensitive.
 Clients must accept valid lowercase, uppercase, and mixed-case UUIDs and
@@ -491,9 +495,16 @@ In Unraid **Docker → Add Container**, the game normally needs:
 - `GATEWAY_GAME_TOKEN_PUBLIC_KEY=<matching public key>`;
 - game-specific capacity, TTL, cookie, and dependency variables;
 - no Gateway database URL and no Gateway private signing key.
-- `GATEWAY_MANAGED_SAVE_BASE_URL=<private backend-reachable Gateway URL>` when
-  protected progress is required;
-- `GATEWAY_MANAGED_SAVE_KEY=<application-specific raw token>` as a secret;
+- `GATEWAY_MANAGED_SAVE_BASE_URL=<private backend-reachable Gateway URL>` (required
+  in Gateway mode);
+- `GATEWAY_MANAGED_SAVE_KEY=<application-specific raw token>` as a required secret.
+
+After registering the application, use Gateway Admin → **Managed-save
+credentials** to generate the raw key and hash entry. Merge that entry into
+Gateway's existing `GATEWAY_MANAGED_SAVE_KEY_HASHES` map, preserving the other
+applications. Set the raw token only on the game container; recreate both
+containers with the updated environment. See [Authoritative player
+progress](AUTHORITATIVE_PROGRESS.md#backend-configuration).
 
 Keep the public-key value synchronized with Gateway. A key rotation must deploy
 compatible verification keys to games before Gateway begins signing only with
@@ -599,6 +610,13 @@ A new game is ready for a first deployment only when all of these are true:
 - [ ] The image is published with an immutable tag and installed in Unraid.
 - [ ] The manifest is imported, approved, activated, and given an explicit
       access policy.
+- [ ] Gateway Admin generated a unique managed-save credential; the per-game
+      Gateway hash and game backend raw key are configured, with no other
+      application's entries removed. Missing or invalid configuration blocks
+      Gateway-mode startup.
+- [ ] Registered accounts stay registered on load/write failure; the game shows
+      a save error rather than guest progress. True guests use the verified
+      display-name initial and cannot mutate protected saves.
 - [ ] Authoritative gold, inventory, rewards, scores, unlocks, and progression
       are computed by the backend and stored through protected managed saves.
 - [ ] Durable mutations use CAS and idempotent operation receipts; guests,

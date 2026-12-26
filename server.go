@@ -74,12 +74,15 @@ type service struct {
 }
 
 type snapshot struct {
-	Revision    uint64            `json:"revision"`
-	DisplayName string            `json:"displayName"`
-	Role        string            `json:"role"`
-	Host        bool              `json:"host"`
-	Message     string            `json:"message"`
-	Assets      map[string]string `json:"assets,omitempty"`
+	Revision         uint64            `json:"revision"`
+	DisplayName      string            `json:"displayName"`
+	Role             string            `json:"role"`
+	Host             bool              `json:"host"`
+	IdentityKind     string            `json:"identityKind"`
+	AccountBootstrap bool              `json:"accountBootstrap"`
+	SaveMode         string            `json:"saveMode"`
+	Message          string            `json:"message"`
+	Assets           map[string]string `json:"assets,omitempty"`
 }
 
 func newService(publicKey ed25519.PublicKey, config serviceConfig) (*service, error) {
@@ -98,6 +101,9 @@ func newService(publicKey ed25519.PublicKey, config serviceConfig) (*service, er
 	}
 	if config.standalone && config.managedSaves != nil {
 		return nil, errors.New("managed saves are unavailable in standalone mode")
+	}
+	if !config.standalone && config.managedSaves == nil {
+		return nil, errors.New("managed saves required in Gateway mode")
 	}
 	if config.assetLibrary == nil {
 		return nil, errors.New("asset library required")
@@ -154,6 +160,11 @@ func (s *service) handshake(w http.ResponseWriter, r *http.Request) {
 	}
 	claims, err := s.verifier.VerifyAndConsume(fields[1], s.now())
 	if err != nil || claims.LobbyID == "" || (claims.Role != "player" && claims.Role != "display") {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	// A signed but malformed account subject is never a guest.
+	if s.standalone || gatewayIdentityKind(claims.Subject) == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -292,15 +303,55 @@ func (s *service) cookieName() string {
 	return "example_game_session"
 }
 
+// gatewayIdentityKind classifies only verified launch-token subjects. The
+// browser's display name, avatar and optional account metadata are not identity.
+func gatewayIdentityKind(subject string) string {
+	if _, ok := gateway.AccountIDFromSubject(subject); ok {
+		return "account"
+	}
+	for _, prefix := range []string{"guest-profile:", "guest:"} {
+		if value, ok := strings.CutPrefix(subject, prefix); ok && value != "" {
+			return "guest"
+		}
+	}
+	return ""
+}
+
+// accountOwner is the only source of a protected-save owner for a player.
+// Call this after authenticating the game cookie; never accept an owner from
+// browser JSON. An unavailable save must not change the verified identity.
+func (principal identity) accountOwner() (string, bool) {
+	if principal.standalone || principal.role != "player" {
+		return "", false
+	}
+	return gateway.AccountIDFromSubject(principal.subject)
+}
+
 func snapshotFor(principal identity, revision uint64) snapshot {
 	message := "Gateway launch accepted. Replace this state with your authoritative game model."
+	kind := gatewayIdentityKind(principal.subject)
 	if principal.standalone {
+		kind = "standalone"
 		message = "Standalone session ready. Replace this state with your authoritative game model."
+	}
+	_, accountPlayer := principal.accountOwner()
+	// This is a capability/status hint, not a receipt for saved progress.
+	// Gameplay must distinguish successful writes from load/write failures.
+	saveMode := "unavailable"
+	switch {
+	case principal.role == "display":
+		saveMode = "spectator"
+	case principal.standalone:
+		saveMode = "standalone"
+	case accountPlayer:
+		saveMode = "managed"
+	case kind == "guest":
+		saveMode = "guest"
 	}
 	return snapshot{
 		Revision: revision, DisplayName: principal.displayName, Role: principal.role,
-		Host: principal.host, Message: message,
-		Assets: principal.assets,
+		Host: principal.host, IdentityKind: kind, AccountBootstrap: accountPlayer,
+		SaveMode: saveMode, Message: message, Assets: principal.assets,
 	}
 }
 

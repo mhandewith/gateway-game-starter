@@ -15,7 +15,21 @@ async function request(path, options = {}) {
 function render(snapshot) {
   status.textContent = snapshot.message;
   document.querySelector('#display-name').textContent = snapshot.displayName || 'Unnamed player';
+  document.querySelector('#identity-kind').textContent = ({
+    account: 'Registered account',
+    guest: 'Guest profile',
+    standalone: 'Local development',
+  })[snapshot.identityKind] || 'Identity unavailable';
   document.querySelector('#role').textContent = snapshot.role;
+  // Never derive the guest label from an unavailable managed-save connection.
+  const saveLabels = {
+    managed: 'Gateway managed saves configured (no game progress yet)',
+    guest: 'Guest progress is temporary',
+    standalone: 'Local development only',
+    spectator: 'Read-only display',
+    unavailable: 'Save unavailable',
+  };
+  document.querySelector('#save-mode').textContent = saveLabels[snapshot.saveMode] || 'Save unavailable';
   document.querySelector('#host').textContent = snapshot.host ? 'Yes' : 'No';
   document.querySelector('#revision').textContent = String(snapshot.revision);
   identity.hidden = false;

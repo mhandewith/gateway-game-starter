@@ -45,6 +45,21 @@ type ManagedSaveClient struct {
 	httpClient  *http.Client
 }
 
+// ConfigureManagedSaves enforces the shared deployment contract. Gateway mode
+// requires protected saves; standalone mode must not access Gateway data.
+func ConfigureManagedSaves(standalone bool, baseURL, application, credential string) (*ManagedSaveClient, error) {
+	if standalone {
+		if baseURL != "" || credential != "" {
+			return nil, errors.New("managed saves are unavailable in standalone mode")
+		}
+		return nil, nil
+	}
+	if baseURL == "" || credential == "" {
+		return nil, errors.New("Gateway mode requires GATEWAY_MANAGED_SAVE_BASE_URL and GATEWAY_MANAGED_SAVE_KEY")
+	}
+	return NewManagedSaveClient(baseURL, application, credential, nil)
+}
+
 func NewManagedSaveClient(baseURL, application, credential string, client *http.Client) (*ManagedSaveClient, error) {
 	parsed, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.RawQuery != "" || parsed.Fragment != "" {

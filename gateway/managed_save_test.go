@@ -106,3 +106,31 @@ func TestManagedSaveValidation(t *testing.T) {
 		t.Fatalf("invalid data error = %v", err)
 	}
 }
+
+func TestConfigureManagedSaves(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		standalone bool
+		baseURL    string
+		key        string
+		wantClient bool
+		wantErr    bool
+	}{
+		{"standalone", true, "", "", false, false},
+		{"standalone_with_saves", true, "https://gateway.example", testManagedKey, false, true},
+		{"standalone_with_key", true, "", testManagedKey, false, true},
+		{"gateway_missing_both", false, "", "", false, true},
+		{"gateway_missing_key", false, "https://gateway.example", "", false, true},
+		{"gateway_missing_url", false, "", testManagedKey, false, true},
+		{"gateway_invalid_url", false, "invalid", testManagedKey, false, true},
+		{"gateway_invalid_key", false, "https://gateway.example", "invalid", false, true},
+		{"gateway_configured", false, "https://gateway.example", testManagedKey, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := ConfigureManagedSaves(tc.standalone, tc.baseURL, "example-game", tc.key)
+			if (err != nil) != tc.wantErr || (client != nil) != tc.wantClient {
+				t.Fatalf("configured=%t err=%v", client != nil, err)
+			}
+		})
+	}
+}
