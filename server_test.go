@@ -31,8 +31,12 @@ func testService(t *testing.T, secure bool) (*service, *gateway.GameTokenIssuer,
 	if err != nil {
 		t.Fatal(err)
 	}
+	saves, err := gateway.ConfigureManagedSaves(false, "https://gateway.example", gameSlug, strings.Repeat("ab", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
 	service, err := newService(publicKey, serviceConfig{
-		secureCookie: secure, maxLobbies: 10, maxSessions: 20,
+		managedSaves: saves, secureCookie: secure, maxLobbies: 10, maxSessions: 20,
 		sessionTTL: time.Hour, lobbyIdleTTL: time.Hour, assetLibrary: assets,
 	})
 	if err != nil {
@@ -60,7 +64,7 @@ func exchange(t *testing.T, handler http.Handler, token string) (*http.Cookie, s
 func TestGatewayLaunchExchangeAndState(t *testing.T) {
 	service, issuer, now := testService(t, false)
 	token, err := issuer.IssueLobbyWithIdentityAndAssets(
-		"account:owner", gameSlug, "lobby-one", "player", "Riley", true,
+		"account:71dc7b8d-389f-45ea-b1f7-47f9548c5313", gameSlug, "lobby-one", "player", "Riley", true,
 		map[string]string{"avatar": "71dc7b8d-389f-45ea-b1f7-47f9548c5313"}, now,
 	)
 	if err != nil {
@@ -74,6 +78,9 @@ func TestGatewayLaunchExchangeAndState(t *testing.T) {
 	if cookie.Name != "example_game_session" || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Secure {
 		t.Fatalf("development cookie=%#v", cookie)
 	}
+	if state.IdentityKind != "account" || !state.AccountBootstrap || state.SaveMode != "managed" {
+		t.Fatalf("registered account classified incorrectly: %#v", state)
+	}
 	if state.Assets["avatar"] != "/api/gateway/v1/lobbies/lobby-one/assets/avatar" {
 		t.Fatalf("assets=%#v", state.Assets)
 	}
@@ -84,6 +91,10 @@ func TestGatewayLaunchExchangeAndState(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("state status=%d headers=%#v", response.Code, response.Header())
+	}
+	var resumed snapshot
+	if err := json.Unmarshal(response.Body.Bytes(), &resumed); err != nil || resumed.IdentityKind != "account" || !resumed.AccountBootstrap || resumed.SaveMode != "managed" {
+		t.Fatalf("resumed account state=%#v err=%v", resumed, err)
 	}
 	if _, _, replayStatus := exchange(t, handler, token); replayStatus != http.StatusUnauthorized {
 		t.Fatalf("replay status=%d", replayStatus)
@@ -99,6 +110,9 @@ func TestNonOwnerTokenOmitsHostAndSecureCookieIsHostOnly(t *testing.T) {
 	cookie, state, status := exchange(t, service.handler(), token)
 	if status != http.StatusCreated || state.Host || state.Role != "display" {
 		t.Fatalf("status=%d state=%#v", status, state)
+	}
+	if state.IdentityKind != "guest" || state.AccountBootstrap || state.SaveMode != "spectator" {
+		t.Fatalf("guest display classified incorrectly: %#v", state)
 	}
 	if cookie == nil || cookie.Name != "__Host-example-game" || !cookie.Secure || !cookie.HttpOnly || cookie.Domain != "" || cookie.Path != "/" {
 		t.Fatalf("production cookie=%#v", cookie)
@@ -172,6 +186,9 @@ func TestStandaloneModeNeedsNoGatewayAndAssignsOneHost(t *testing.T) {
 	secondRequest := httptest.NewRequest(http.MethodPost, gameAPIBase+"/standalone-session", nil)
 	secondResponse := httptest.NewRecorder()
 	handler.ServeHTTP(secondResponse, secondRequest)
+	if first.IdentityKind != "standalone" || first.AccountBootstrap || first.SaveMode != "standalone" {
+		t.Fatalf("standalone player classified incorrectly: %#v", first)
+	}
 	var second snapshot
 	if err := json.Unmarshal(secondResponse.Body.Bytes(), &second); err != nil || secondResponse.Code != http.StatusCreated || second.Host {
 		t.Fatalf("second status=%d state=%#v err=%v", secondResponse.Code, second, err)
@@ -274,5 +291,68 @@ func TestConfigurationParsing(t *testing.T) {
 	}
 	if value, err := positiveDuration("90m"); err != nil || value != 90*time.Minute {
 		t.Fatalf("duration value=%s err=%v", value, err)
+	}
+}
+
+func TestGatewayIdentityKinds(t *testing.T) {
+	service, issuer, now := testService(t, false)
+	handler := service.handler()
+	const account = "account:71dc7b8d-389f-45ea-b1f7-47f9548c5313"
+	for _, tc := range []struct {
+		subject   string
+		role      string
+		kind      string
+		saveMode  string
+		bootstrap bool
+		status    int
+	}{
+		{account, "player", "account", "managed", true, http.StatusCreated},
+		{account, "display", "account", "spectator", false, http.StatusCreated},
+		{"guest-profile:71dc7b8d-389f-45ea-b1f7-47f9548c5313", "player", "guest", "guest", false, http.StatusCreated},
+		{"guest:legacy", "player", "guest", "guest", false, http.StatusCreated},
+		{"account:invalid", "player", "", "", false, http.StatusUnauthorized},
+		{"standalone:forged", "player", "", "", false, http.StatusUnauthorized},
+		{"unknown:identity", "player", "", "", false, http.StatusUnauthorized},
+	} {
+		t.Run(tc.subject+"/"+tc.role, func(t *testing.T) {
+			token, err := issuer.IssueLobbyWithIdentity(tc.subject, gameSlug, "lobby-account", tc.role, "Same name", false, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cookie, state, status := exchange(t, handler, token)
+			if status != tc.status || state.IdentityKind != tc.kind || state.SaveMode != tc.saveMode || state.AccountBootstrap != tc.bootstrap {
+				t.Fatalf("status=%d snapshot=%#v", status, state)
+			}
+			if status == http.StatusUnauthorized {
+				if cookie != nil {
+					t.Fatal("invalid subject received a session")
+				}
+				return
+			}
+			request := httptest.NewRequest(http.MethodGet, gameAPIBase+"/state", nil)
+			request.AddCookie(cookie)
+			principal, _, ok := service.current(request)
+			if !ok {
+				t.Fatal("could not authenticate game cookie")
+			}
+			owner, canSave := principal.accountOwner()
+			if canSave != tc.bootstrap || (canSave && owner != strings.TrimPrefix(account, "account:")) || (!canSave && owner != "") {
+				t.Fatal("protected-save owner incorrectly authorized")
+			}
+		})
+	}
+}
+
+func TestGatewayServiceRequiresManagedSaves(t *testing.T) {
+	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := serviceConfig{
+		maxLobbies: 1, maxSessions: 1, sessionTTL: time.Hour, lobbyIdleTTL: time.Hour,
+		assetLibrary: mustAssetLibrary(t),
+	}
+	if _, err := newService(publicKey, config); err == nil || !strings.Contains(err.Error(), "managed saves required") {
+		t.Fatalf("Gateway mode must reject a missing managed-save client, got %v", err)
 	}
 }

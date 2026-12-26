@@ -37,7 +37,16 @@ protected saves for that application, so protect and rotate that key.
 ## Backend configuration
 
 Generate a different random 32-byte hexadecimal credential for every game.
-Provision the raw 64-character lowercase token only to the game backend. Give
+In the authenticated Gateway admin page, select the registered application
+under **Managed-save credentials** and click **Generate managed-save key**.
+Copy the raw 64-character token into the game backend's
+`GATEWAY_MANAGED_SAVE_KEY`; merge the displayed application slug/hash entry
+into Gateway's existing `GATEWAY_MANAGED_SAVE_KEY_HASHES` JSON object. Preserve
+every unrelated application's entry. Generation is browser-local: it does not
+activate, persist, or rotate credentials. Apply the configuration to both
+containers. This key is separate from the Gateway launch-token signing keys.
+
+Alternatively, generate the token and hash privately from a shell. Give
 Gateway the SHA-256 digest of the token's ASCII text:
 
 ```sh
@@ -63,11 +72,28 @@ save path at the public edge. Never place the raw key in a manifest, browser
 bundle, URL, log, error message, repository, or client-visible response. The
 manifest does not provision this credential.
 
-The starter validates the two game-side settings together and constructs an
-application-scoped `gateway.ManagedSaveClient`. A real game that requires
-durable progress should additionally fail startup when they are absent.
-Standalone mode deliberately has no managed-save client; use an in-memory test
+The starter enforces this deployment contract through
+`gateway.ConfigureManagedSaves` and rejects missing or invalid settings in
+Gateway mode, including a service built without a managed-save client.
+Standalone mode requires both settings to be empty; use an in-memory test
 adapter only.
+
+## Registered identity and save failures
+
+Derive account eligibility only from the verified game session and player role.
+The starter's `identity.accountOwner()` checks both and rejects guests,
+standalone sessions and displays. A malformed account subject is rejected at
+launch, not treated as a guest. The `identityKind` and `accountBootstrap`
+snapshot fields describe verified identity independently from `saveMode`.
+The starter's `managed` mode means configured eligibility, not a successful
+save. Implement game-specific authoritative load/write endpoints and status.
+
+Never use a failed managed-save request or missing app-chrome/avatars to change
+an account into a guest. Only an authoritative slot-not-found response permits
+creating a new save. On forbidden credentials, timeouts, incompatible data or
+other load errors, retain the registered identity, show a clear error and
+prevent unsaved account progression. On failed writes, never acknowledge
+progress as saved; preserve the prior committed state and allow safe retry.
 
 ## HTTP contract
 
@@ -160,9 +186,10 @@ The starter's included client illustrates the slot API. Games adding reset must 
 The starter includes `gateway.ManagedSaveClient`:
 
 ```go
-accountID, ok := gateway.AccountIDFromSubject(session.subject)
+accountID, ok := session.accountOwner()
 if !ok {
-    // Guest, display, standalone, or malformed subject: no protected write.
+    // Guest, display, standalone, or malformed subject: reject the request.
+    return
 }
 
 save, err := s.managedSaves.Load(ctx, accountID, "progress")
@@ -232,6 +259,10 @@ Test at least:
 
 - account subjects succeed while guest/display/standalone identities cannot
   mutate durable progress;
+- missing, partial, invalid managed-save configuration fails Gateway startup,
+  and standalone rejects managed-save keys;
+- malformed signed account subjects are rejected, and registered identity
+  remains registered on save failures or unavailable account metadata;
 - browser-supplied owner IDs, balances, prices, rewards, and next snapshots are
   ignored or rejected;
 - duplicate reward and purchase operation IDs do not pay twice;

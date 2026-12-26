@@ -15,7 +15,7 @@ Internal container port: <unused container port>
 Unraid host port: <unused host port>
 Display-only role required: <yes/no>
 Guest access required: <yes/no>
-Persistence required: <none or Gateway-owned persistence requirements>
+Persistent game data: <Gateway-owned fields, or none; managed-save configuration is required in Gateway mode>
 ```
 
 ## Mandatory reading order
@@ -53,6 +53,8 @@ Gateway Lobby owns all durable game data and stores it in its existing SQL datab
 - Use versioned save payloads, bounded sizes, revision/conflict checks and idempotent writes where appropriate. Validate game results server-side before persisting authoritative progression.
 - If a required persistence capability is missing, stop that integration work and request a Gateway change. Create a documented change request describing the use case, proposed API and data contract, authorization, SQL migration, retention/purge behavior, concurrency, and acceptance tests. Submit it to the Gateway repository or provide it to the maintainer for approval. Do not silently invent APIs, modify Gateway without approval, or ship a separate persistence fallback.
 - Standalone development may use an in-memory test adapter only. It must not become a production persistence fallback. Report missing Gateway capabilities as deployment blockers.
+- Keep registered identity independent of save availability and avatar metadata. Use the verified session's canonical `account:<uuid>` subject and player role; guests use signed `guest-profile:` (or legacy `guest:`) subjects. Never infer guest status from a missing key, failed save, or missing account chrome.
+- Gateway mode requires both `GATEWAY_MANAGED_SAVE_BASE_URL` and `GATEWAY_MANAGED_SAVE_KEY` at startup; standalone requires neither. Use the shared `gateway.ConfigureManagedSaves` helper and provision the unique key through Gateway Admin → **Managed-save credentials**. A failed account load/write must show a save error and block unsaved durable changes, not create a guest or temporary account game.
 - Test save/load across game container restarts, account and application isolation, guest restrictions, concurrent writes, and Gateway failure handling. A failed save must be reported as failed, not acknowledged as durable.
 
 This policy supersedes any older game-owned persistence guidance.
@@ -75,11 +77,22 @@ This policy supersedes any older game-owned persistence guidance.
 - Preserve full launch-token verification and bounded replay prevention.
 - Preserve one-time launch exchange into a secure HTTP-only game cookie.
 - Preserve standalone mode as an explicit, disabled-by-default development bypass.
+- Preserve startup validation via `gateway.ConfigureManagedSaves`, verified
+  account/guest classification and `identity.accountOwner()`. Generate
+  deployment credentials using Gateway Admin's **Managed-save credentials**;
+  document both environment settings and the Gateway hash-map entry. Do not
+  generate a key in game startup, client JavaScript, or the manifest.
+- Guests get the verified display-name initial, with no avatar chooser. Keep
+  verified account identity separate from save status and optional account
+  metadata. The starter's `managed` save mode is eligibility/configuration,
+  not evidence that progress was committed.
 - Replace placeholder state with authoritative, revisioned game state.
 - Enforce player, display, and immutable-host authorization server-side.
 - Reattach the same signed subject to the same seat on reconnect.
 - Add capacity limits, TTL cleanup, readiness, and graceful shutdown.
-- Add unit, HTTP, authorization, reconnect, and complete-game tests.
+- Add unit, HTTP, authorization, reconnect, and complete-game tests. Cover a
+  registered account with missing/invalid configuration, failed save requests,
+  account resume, guest and display restrictions, and standalone isolation.
 - Use the backend-only Gateway managed-save client for authoritative gold,
   currency, inventory, rewards, unlocks, and progression. Derive the account
   UUID only from the verified server session and use durable operation receipts

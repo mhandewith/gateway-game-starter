@@ -14,8 +14,12 @@ identity established from the verified launch token and game session.
 
 ## Account bootstrap
 
-After the game session establishes that the player is a durable registered
-account in Gateway mode, request:
+Only request account chrome after the game session establishes that the player
+is a verified registered account in Gateway mode (using the starter's
+`accountBootstrap` flag). This identity is independent of managed-save
+availability: a save error does not make a signed-in player a guest.
+
+Request:
 
 ```http
 GET /api/gateway/v1/app-chrome
@@ -101,6 +105,12 @@ Render them in this precedence order:
 2. A recognized built-in `account.avatarId` rendered locally as a symbol or
    bundled game asset (`star` as `★`, `moon` as `☾`, and `sun` as `☀`).
 3. The first character of the verified game-session display name.
+
+A guest has no account avatar selection: render the uppercase first character
+of the verified guest display name directly. Do not fetch app-chrome or account
+profile pictures for a guest or standalone player. The built-in avatar values
+above are legacy registered-account presentation metadata only and must never
+be used to classify identity or authorize persistence.
 
 Never put `avatarId` into an image `src`, construct an undocumented Gateway URL
 from it, or accept arbitrary markup from it. Treat it as an allowlisted enum;

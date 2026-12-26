@@ -58,18 +58,13 @@ func main() {
 	if err != nil {
 		log.Fatal("GAME_LOBBY_IDLE_TTL must be a positive duration")
 	}
-	managedBaseURL := os.Getenv("GATEWAY_MANAGED_SAVE_BASE_URL")
-	managedKey := os.Getenv("GATEWAY_MANAGED_SAVE_KEY")
-	if (managedBaseURL == "") != (managedKey == "") {
-		log.Fatal("GATEWAY_MANAGED_SAVE_BASE_URL and GATEWAY_MANAGED_SAVE_KEY must be set together")
+	managedSaves, err := gateway.ConfigureManagedSaves(
+		standalone, os.Getenv("GATEWAY_MANAGED_SAVE_BASE_URL"), gameSlug, os.Getenv("GATEWAY_MANAGED_SAVE_KEY"),
+	)
+	if err != nil {
+		log.Fatal(err)
 	}
-	var managedSaves *gateway.ManagedSaveClient
-	if managedBaseURL != "" {
-		managedSaves, err = gateway.NewManagedSaveClient(managedBaseURL, gameSlug, managedKey, nil)
-		if err != nil {
-			log.Fatal("invalid managed save configuration")
-		}
-	}
+	log.Printf("managed saves configured=%t", managedSaves != nil)
 	assetLibrary, err := defaultAssetLibrary()
 	if err != nil {
 		log.Fatal("invalid embedded asset library")
