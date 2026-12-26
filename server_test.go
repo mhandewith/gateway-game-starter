@@ -307,6 +307,8 @@ func TestGatewayIdentityKinds(t *testing.T) {
 		status    int
 	}{
 		{account, "player", "account", "managed", true, http.StatusCreated},
+		{"account:" + strings.ToUpper(strings.TrimPrefix(account, "account:")), "player", "account", "managed", true, http.StatusCreated},
+		{"account:71DC7b8d-389F-45ea-B1f7-47f9548c5313", "player", "account", "managed", true, http.StatusCreated},
 		{account, "display", "account", "spectator", false, http.StatusCreated},
 		{"guest-profile:71dc7b8d-389f-45ea-b1f7-47f9548c5313", "player", "guest", "guest", false, http.StatusCreated},
 		{"guest:legacy", "player", "guest", "guest", false, http.StatusCreated},
@@ -334,6 +336,9 @@ func TestGatewayIdentityKinds(t *testing.T) {
 			principal, _, ok := service.current(request)
 			if !ok {
 				t.Fatal("could not authenticate game cookie")
+			}
+			if tc.kind == "account" && principal.subject != account {
+				t.Fatal("verified account subject was not normalized")
 			}
 			owner, canSave := principal.accountOwner()
 			if canSave != tc.bootstrap || (canSave && owner != strings.TrimPrefix(account, "account:")) || (!canSave && owner != "") {

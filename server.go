@@ -168,6 +168,11 @@ func (s *service) handshake(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	// Normalize verified account UUIDs before storing the game session so
+	// different hexadecimal letter casing never creates a separate identity.
+	if accountID, ok := gateway.AccountIDFromSubject(claims.Subject); ok {
+		claims.Subject = "account:" + accountID
+	}
 	s.establishSession(w, identity{
 		subject: claims.Subject, displayName: claims.DisplayName, lobbyID: claims.LobbyID,
 		role: claims.Role, host: claims.Host, assets: assetURLs(claims.LobbyID, claims.Assets),
